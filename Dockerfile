@@ -10,6 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY switchboard ./switchboard
 COPY jobs.json ./jobs.json
+COPY app ./app
 
 RUN useradd --system --uid 10002 --no-create-home switchboard \
     && mkdir -p /data && chown switchboard /data

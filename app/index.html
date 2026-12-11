@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Switch Board</title>
+  <meta name="theme-color" content="#FFFFFF" id="themeColor">
+  <!-- Same light/dark choice as the AI-TOS app (shared on this server address), applied before the page draws. -->
+  <script src="theme.js"></script>
+  <!-- Private app: it may only talk to the server it came from. No outside scripts, fonts or trackers. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Switch Board">
+  <style>
+    /* AI-TOS v23 look: blue accent, limited colour, quiet motion.
+       Green = running. Red = a problem. Orange = a warning. Purple = real money (L), which this app never touches. */
+    :root {
+      --color-bg: #F4F6FA; --color-text: #0B1220; --color-accent: #2563EB;
+      --card: #FFFFFF; --muted: #5B6474; --rule: #E6EAF0; --line: #D9DEE7;
+      --blue-ink: #1D4ED8; --blue-tint: #EAF1FE;
+      --green: #22C55E; --green-ink: #15803D; --green-tint: #E8F8EE;
+      --red-ink: #DC2626; --red-tint: #FDECEC; --orange-ink: #C2410C; --orange-tint: #FFF1E6;
+      --elev: 0 1px 2px rgba(11,18,32,.04), 0 4px 16px rgba(11,18,32,.06);
+    }
+    :root[data-theme="dark"] {
+      --color-bg: #080C14; --color-text: #E8ECF3; --color-accent: #3B82F6;
+      --card: #111827; --muted: #8C97A8; --rule: #1E2633; --line: #263042;
+      --blue-ink: #93C5FD; --blue-tint: #15233D;
+      --green-ink: #4ADE80; --green-tint: #0F2A1B; --red-ink: #F87171; --red-tint: #2A1212;
+      --orange-ink: #FB923C; --orange-tint: #2A1A0C;
+      --elev: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.35);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--color-bg); }
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--color-text); -webkit-font-smoothing: antialiased; }
+    button { font: inherit; color: inherit; }
+    [hidden] { display: none !important; }
+
+    .header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: calc(env(safe-area-inset-top) + 12px) 16px 12px;
+      background: color-mix(in srgb, var(--card) 86%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px); border-bottom: 1px solid var(--rule); }
+    .title { display: inline-flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 700; letter-spacing: .04em; }
+    .mark { width: 26px; height: 26px; border-radius: 8px; flex: none; overflow: hidden; box-shadow: 0 2px 8px rgba(37,99,235,.35); }
+    .mark img { width: 100%; height: 100%; display: block; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; background: var(--rule); font-size: 11.5px; letter-spacing: .06em; font-weight: 700; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
+    .dot.live { background: var(--green); animation: pulse 2s ease-out infinite; }
+    .dot.bad { background: var(--red-ink); }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+
+    main { padding: 18px 16px calc(env(safe-area-inset-bottom) + 92px); max-width: 720px; margin: 0 auto; }
+    .screen { display: none; flex-direction: column; gap: 14px; }
+    .screen.active { display: flex; }
+    .page-title { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+    .page-sub { margin: -8px 0 4px; color: var(--muted); font-size: 13.5px; }
+    .label { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin: 8px 2px 0; }
+    .card { background: var(--card); border: 1px solid var(--rule); border-radius: 16px; box-shadow: var(--elev); padding: 14px 16px; }
+    .muted { color: var(--muted); }
+    .small { font-size: 13px; }
+
+    .job { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; align-items: center; }
+    .job h3 { margin: 0; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .job .about { grid-column: 1 / -1; margin: 0; font-size: 13.5px; color: var(--muted); }
+    .job .meta { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .tag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .04em; background: var(--rule); color: var(--muted); }
+    .tag.p { background: var(--blue-tint); color: var(--blue-ink); }
+    .tag.ok { background: var(--green-tint); color: var(--green-ink); }
+    .tag.bad { background: var(--red-tint); color: var(--red-ink); }
+    .tag.warn { background: var(--orange-tint); color: var(--orange-ink); }
+
+    /* On/off switch */
+    .sw { position: relative; width: 52px; height: 32px; border-radius: 999px; border: 0; padding: 0; cursor: pointer; background: var(--line); transition: background .18s ease; -webkit-appearance: none; appearance: none; }
+    .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .18s ease; }
+    .sw[aria-checked="true"] { background: var(--green); }
+    .sw[aria-checked="true"]::after { transform: translateX(20px); }
+    .sw:disabled { opacity: .45; cursor: not-allowed; }
+    .sw.busy { opacity: .6; }
+
+    .list { list-style: none; margin: 0; padding: 0; }
+    .list li { padding: 10px 0; border-top: 1px solid var(--rule); font-size: 14px; display: flex; gap: 10px; justify-content: space-between; }
+    .list li:first-child { border-top: 0; }
+    .empty { color: var(--muted); font-size: 14px; margin: 0; }
+
+    .btn { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-weight: 600; cursor: pointer; }
+    .btn.primary { background: var(--color-accent); border-color: var(--color-accent); color: #fff; box-shadow: 0 2px 10px rgba(37,99,235,.28); }
+    .btn.danger { background: var(--red-ink); border-color: var(--red-ink); color: #fff; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .between { justify-content: space-between; }
+    .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+    .segmented button { border: 0; padding: 8px 16px; background: none; cursor: pointer; font-size: 14px; }
+    .segmented button + button { border-left: 1px solid var(--line); }
+    .segmented button.active { background: var(--color-accent); color: #fff; }
+    .banner { padding: 12px 14px; border-radius: 12px; font-size: 14px; border: 1px solid var(--line); background: var(--card); }
+    .banner.bad { border-color: var(--red-ink); background: var(--red-tint); color: var(--red-ink); }
+    .banner.warn { border-color: var(--orange-ink); background: var(--orange-tint); color: var(--orange-ink); }
+
+    .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: space-around;
+      padding: 8px 8px calc(env(safe-area-inset-bottom) + 8px);
+      background: color-mix(in srgb, var(--card) 90%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: 1px solid var(--rule); }
+    .tab { position: relative; flex: 1; max-width: 140px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px; border: 0; background: none; color: var(--muted); font-size: 11px; font-weight: 600; text-decoration: none; }
+    .tab svg { width: 22px; height: 22px; }
+    .tab.active { color: var(--color-accent); }
+    .tab.active::before { content: ""; position: absolute; top: -9px; left: 50%; width: 28px; height: 3px; margin-left: -14px; border-radius: 0 0 3px 3px; background: var(--color-accent); }
+
+    /* Confirm sheet */
+    .sheet-bg { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; }
+    .sheet { width: min(520px, 100%); background: var(--card); border-radius: 20px 20px 0 0; padding: 20px 18px calc(env(safe-area-inset-bottom) + 18px); display: flex; flex-direction: column; gap: 12px; }
+    .sheet h3 { margin: 0; font-size: 19px; }
+    .sheet p { margin: 0; font-size: 14.5px; color: var(--muted); }
+    .sheet .row .btn { flex: 1; }
+
+    /* Download gate: in a browser tab the app only offers the download. */
+    .gate { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 32px 24px; text-align: center; background: radial-gradient(120% 80% at 50% 0%, rgba(59,130,246,.18), transparent 60%), var(--color-bg); }
+    .big-mark { width: 84px; height: 84px; border-radius: 22px; overflow: hidden; box-shadow: 0 10px 30px rgba(30,64,175,.28); }
+    .big-mark img { width: 100%; height: 100%; display: block; }
+    .gate-title { margin: 6px 0 0; font-size: 28px; font-weight: 700; letter-spacing: .04em; }
+    .gate-msg { margin: 0; color: var(--muted); font-size: 16px; }
+    .gate-btn { min-width: 220px; min-height: 50px; font-size: 17px; }
+    .gate-steps { margin: 0; max-width: 340px; font-size: 14px; }
+    .gate-note { margin: 8px 0 0; max-width: 320px; color: var(--muted); font-size: 12.5px; }
+    body.gated #app, body.gated .lock { display: none !important; }
+
+    /* PIN lock: the same PIN as the AI-TOS app on this device. */
+    .lock { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px); background: var(--color-bg); }
+    body.locked .lock { display: flex; }
+    body.locked #app { display: none; }
+    .lock-title { margin: 0; font-size: 22px; font-weight: 600; text-align: center; }
+    .lock-msg { margin: 0; min-height: 1.5em; text-align: center; font-weight: 700; color: var(--muted); }
+    .lock-msg.err { color: var(--orange-ink); }
+    .lock-note { max-width: 320px; margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
+    .pin-dots { display: flex; gap: 16px; }
+    .pin-dots span { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); transition: background .12s; }
+    .pin-dots span.on { background: var(--color-text); border-color: var(--color-text); }
+    .pin-dots.shake { animation: shake .35s; }
+    @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+    .keypad { display: grid; grid-template-columns: repeat(3, 74px); gap: 14px; }
+    .keypad button { height: 74px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); font-size: 26px; font-weight: 600; cursor: pointer; -webkit-appearance: none; appearance: none; }
+    .keypad button:active { background: var(--blue-tint); }
+    .keypad button:disabled { opacity: .4; }
+    .keypad .ghost { border-color: transparent; background: none; font-size: 15px; }
+    .keypad .ghost[hidden] { display: block !important; visibility: hidden; }
+    .link-btn { border: 0; background: none; color: var(--blue-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 44px; }
+    .reset { width: min(340px, 100%); display: flex; flex-direction: column; gap: 10px; }
+    body.resetting .keypad, body.resetting .pin-dots, body.resetting #forgotBtn, body.resetting .lock-note { display: none; }
+    .reset-label { font-weight: 700; text-align: center; }
+    .reset-input { min-height: 50px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--color-text); font: inherit; font-size: 17px; }
+    .reset-input.match { border-color: var(--green-ink); background: var(--green-tint); }
+    .reset-ok { margin: 0; min-height: 1.5em; text-align: center; font-weight: 700; color: var(--green-ink); }
+    .reset-input.code { text-align: center; letter-spacing: .4em; font-size: 24px; font-weight: 700; }
+
+    @media (prefers-reduced-motion: reduce) { .dot.live, .pin-dots.shake { animation: none; } .sw, .sw::after { transition: none; } }
+  </style>
+</head>
+<body class="locked">
+  <div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle" hidden>
+    <div class="big-mark" aria-hidden="true"><img src="icons/icon-192.png" alt=""></div>
+    <h2 class="gate-title" id="gateTitle">Switch Board</h2>
+    <p class="gate-msg" id="gateMsg">Download the app to use it.</p>
+    <button type="button" class="btn primary gate-btn" id="gateBtn">Download</button>
+    <p class="gate-steps" id="gateSteps"></p>
+    <p class="gate-note">Already downloaded? Open Switch Board from your home screen or apps. Remember to connect Tailscale.</p>
+  </div>
+
+  <div class="lock" id="lock" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+    <div class="big-mark" aria-hidden="true" style="width:64px;height:64px;border-radius:18px"><img src="icons/icon-192.png" alt=""></div>
+    <h2 class="lock-title" id="lockTitle">Unlock Switch Board</h2>
+    <div class="pin-dots" id="pinDots" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <p class="lock-msg" id="lockMsg" aria-live="assertive"></p>
+    <div class="keypad" id="keypad">
+      <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
+      <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
+      <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
+      <button type="button" class="ghost" id="lockCancel" hidden>Cancel</button><button type="button" data-key="0">0</button><button type="button" class="ghost" data-key="del" aria-label="Delete">&#9003;</button>
+    </div>
+    <button type="button" class="link-btn" id="forgotBtn" hidden>Forgot PIN?</button>
+    <p class="lock-note" id="lockNote"></p>
+    <div class="reset" id="resetPanel" hidden>
+      <label class="reset-label" for="resetEmail">Type your email to reset the PIN</label>
+      <input class="reset-input" id="resetEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Email">
+      <p class="reset-ok" id="resetOk" aria-live="polite"></p>
+      <div id="codeStep" class="reset" hidden>
+        <label class="reset-label" for="resetCode">Enter the 6-digit code we emailed you</label>
+        <input class="reset-input code" id="resetCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••">
+      </div>
+      <p class="lock-msg" id="resetMsg" aria-live="assertive"></p>
+      <div class="row" style="justify-content:center">
+        <button type="button" class="btn" id="resetCancel">Back</button>
+        <button type="button" class="btn primary" id="resetGo" disabled>Email me a code</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="app">
+    <header class="header">
+      <span class="title"><span class="mark" aria-hidden="true"><img src="icons/icon-192.png" alt=""></span>SWITCH BOARD</span>
+      <span class="pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">…</span></span>
+    </header>
+    <main>
+      <section class="screen" id="screen-jobs">
+        <h2 class="page-title">Jobs</h2>
+        <p class="page-sub">Switch AI-TOS jobs on or off. Paper (P) only: nothing here can trade real money (L).</p>
+        <div class="banner" id="jobsBanner" hidden></div>
+        <p class="label">Running on the server</p>
+        <div id="jobsOn" class="screen active" style="gap:10px"></div>
+        <p class="label">Switched off</p>
+        <div id="jobsOff" class="screen active" style="gap:10px"></div>
+        <p class="label">Not switchable here</p>
+        <div id="jobsNot" class="screen active" style="gap:10px"></div>
+      </section>
+
+      <section class="screen" id="screen-activity">
+        <h2 class="page-title">Activity</h2>
+        <section class="card"><h3 style="margin:0 0 6px;font-size:16px">Switch changes</h3><ul class="list" id="switchLog"></ul></section>
+        <section class="card"><h3 style="margin:0 0 6px;font-size:16px">Recent failures</h3><ul class="list" id="failList"></ul></section>
+      </section>
+
+      <section class="screen" id="screen-settings">
+        <h2 class="page-title">Settings</h2>
+        <section class="card">
+          <div class="row between"><span style="font-weight:600">Appearance</span>
+            <div class="segmented" role="group" aria-label="Appearance">
+              <button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button>
+            </div>
+          </div>
+          <p class="muted small" style="margin:10px 0 0">Shared with the AI-TOS app on this device.</p>
+        </section>
+        <section class="card">
+          <div style="font-weight:600;margin-bottom:6px">PIN</div>
+          <p class="muted small" style="margin:0 0 10px">The same 4-digit PIN as the AI-TOS app on this device. Changing it here changes it there too. Locks after 5 minutes away.</p>
+          <div class="row"><button type="button" class="btn" id="changePinBtn">Change PIN</button><button type="button" class="btn" id="lockNowBtn">Lock now</button></div>
+        </section>
+        <section class="card">
+          <div style="font-weight:600;margin-bottom:6px">Server</div>
+          <ul class="list" id="serverList"></ul>
+          <div class="row" style="margin-top:10px"><button type="button" class="btn" id="refreshBtn">Refresh now</button></div>
+        </section>
+        <section class="card">
+          <div style="font-weight:600;margin-bottom:6px">About</div>
+          <p class="small" style="margin:0">Switch Board runs the AI-TOS jobs in place of n8n. It only switches jobs on and off: it never trades, approves or changes AI-TOS settings, and every switch is logged and sent to Discord. Reachable only on your Tailscale network.</p>
+          <p class="muted small" id="aboutVersion" style="margin:8px 0 0"></p>
+        </section>
+      </section>
+    </main>
+
+    <nav class="tabs" aria-label="Pages">
+      <a class="tab" href="#jobs" data-screen="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="7" r="2"/><circle cx="19" cy="7" r="2"/><circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/><path d="M7 7c5 0 5 10 10 10M7 17c5 0 5-10 10-10"/></svg>Jobs</a>
+      <a class="tab" href="#activity" data-screen="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Activity</a>
+      <a class="tab" href="#settings" data-screen="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+    </nav>
+  </div>
+
+  <div class="sheet-bg" id="sheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <h3 id="sheetTitle"></h3>
+      <p id="sheetText"></p>
+      <p class="lock-msg err" id="sheetErr" style="text-align:left"></p>
+      <div class="row"><button type="button" class="btn" id="sheetNo">Cancel</button><button type="button" class="btn primary" id="sheetYes"></button></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

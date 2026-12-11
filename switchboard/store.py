@@ -39,6 +39,14 @@ class Store:
                     step TEXT NOT NULL, message TEXT NOT NULL, alerted INTEGER NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS failures_at ON failures (at);
+                -- Switches the owner changed in the app. They win over jobs.json for that job.
+                CREATE TABLE IF NOT EXISTS switches (
+                    job TEXT PRIMARY KEY, is_on INTEGER NOT NULL, changed_at TEXT NOT NULL, source TEXT NOT NULL
+                );
+                -- Every change, kept for good (an audit trail).
+                CREATE TABLE IF NOT EXISTS switch_log (
+                    at TEXT NOT NULL, job TEXT NOT NULL, is_on INTEGER NOT NULL, source TEXT NOT NULL
+                );
             """)
 
     def record(self, job: str, ok: bool, summary: str, day: str) -> None:
@@ -72,3 +80,19 @@ class Store:
         with self._lock:
             rows = self._db.execute("SELECT * FROM failures ORDER BY at DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) | {"alerted": bool(r["alerted"])} for r in rows]
+
+    def set_switch(self, job: str, on: bool, source: str) -> str:
+        now = _now()
+        with self._lock, self._db:
+            self._db.execute("INSERT OR REPLACE INTO switches VALUES (?, ?, ?, ?)", (job, int(on), now, source))
+            self._db.execute("INSERT INTO switch_log VALUES (?, ?, ?, ?)", (now, job, int(on), source))
+        return now
+
+    def switch_overrides(self) -> dict[str, bool]:
+        with self._lock:
+            return {r["job"]: bool(r["is_on"]) for r in self._db.execute("SELECT job, is_on FROM switches")}
+
+    def switch_log(self, limit: int = 20) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM switch_log ORDER BY at DESC, rowid DESC LIMIT ?", (limit,)).fetchall()
+        return [{"at": r["at"], "job": r["job"], "on": bool(r["is_on"]), "source": r["source"]} for r in rows]

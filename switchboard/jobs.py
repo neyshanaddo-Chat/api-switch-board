@@ -289,7 +289,7 @@ JOBS: tuple[Job, ...] = (
     Job("daily_check_in", "Daily check-in", Schedule(daily_at=(20, 0)), daily_check_in,
         "Your 24-hour review, sent to Discord once a day."),
     Job("error_catcher", "Error catcher", None, None,
-        "Tells Discord, then the app, whenever another job fails. Always on while the runner runs."),
+        "Tells Discord, then the app, whenever another job fails.."),
     Job("paper_trading", "Paper trading (P)", Schedule(every_minutes=1), paper_trading,
         "Watcher closes paper trades at stop or target, runner opens new ones. Discord only when a strategy reaches its goal."),
     Job("pin_reset_email", "PIN reset email", Schedule(every_minutes=1), pin_reset_email,

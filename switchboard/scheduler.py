@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 from zoneinfo import ZoneInfo
 
+from .clients import CallFailed
 from .jobs import BY_NAME, Context, Job, JobFailed, Schedule, error_catcher
 from .store import Store
 
@@ -32,6 +33,14 @@ def next_run(schedule: Schedule, after: datetime) -> datetime:
     return candidate
 
 
+class SwitchRefused(Exception):
+    """A switch the app asked for that isn't allowed. The message is shown to the owner."""
+
+
+# Jobs that send to the main Discord channel, so they can't be switched on without it.
+NEEDS_MAIN_DISCORD = ("health_check", "approval_alerts", "daily_check_in", "paper_trading", "pin_reset_email")
+
+
 class Runner:
     def __init__(self, ctx: Context, store: Store, switches: dict[str, bool], tz: str = "Australia/Perth",
                  clock: Callable[[], float] = time.time, triggers: dict[str, bool] | None = None,
@@ -48,6 +57,7 @@ class Runner:
         self._running: set[str] = set()
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self.started_at = self.now()
 
     def now(self) -> datetime:
@@ -70,6 +80,59 @@ class Runner:
         t = self._timer(delay, self.run_job, args=(BY_NAME[name],), kwargs={"reason": reason})
         t.daemon = True
         t.start()
+
+    def switchable(self, name: str) -> str | None:
+        """Why this job can't be switched from the app, or None if it can."""
+        job = BY_NAME.get(name)
+        if job is None:
+            return "There's no job with that name."
+        if not job.built:
+            return f"{job.title} isn't built in Switch Board yet."
+        if name != "error_catcher" and (job.run is None or job.schedule is None):
+            return f"{job.title} never runs on a schedule. It's run by hand (see the runbook)."
+        return None
+
+    def set_switch(self, name: str, on: bool, source: str = "app") -> dict:
+        """The owner switches one job on or off in the app. Saved, logged, announced. Paper (P) jobs only exist."""
+        why = self.switchable(name)
+        if why:
+            raise SwitchRefused(why)
+        job = BY_NAME[name]
+        if on:
+            if name in NEEDS_MAIN_DISCORD and not self.ctx.discord.configured:
+                raise SwitchRefused(f"{job.title} sends to Discord, and DISCORD_WEBHOOK_URL isn't set on the server.")
+            if "agents_discord" in job.needs and not self.ctx.agents_discord.configured:
+                raise SwitchRefused(f"{job.title} needs DISCORD_AGENTS_WEBHOOK_URL set on the server first.")
+            if "email" in job.needs and not (self.ctx.mailer and self.ctx.mailer.configured):
+                raise SwitchRefused(f"{job.title} needs email (SMTP_*) set up on the server first.")
+        was = self.switches.get(name, False)
+        at = self.store.set_switch(name, on, source)
+        self.switches[name] = on
+        self._wake.set()
+        if was != on:
+            self._announce(job, on, source)
+        log.info("%s switched %s from the %s", name, "ON" if on else "OFF", source)
+        return {"job": name, "on": on, "changed_at": at}
+
+    def _announce(self, job: Job, on: bool, source: str) -> None:
+        state = "ON" if on else "OFF"
+        text = f"**Switch Board: {job.title} switched {state}** from the {source}."
+        if job.name == "error_catcher" and not on:
+            text += " Job failures will no longer be reported."
+        try:
+            self.ctx.discord.send(text)
+        except CallFailed as exc:
+            log.warning("Couldn't tell Discord about the switch: %s", exc)
+        try:
+            self.ctx.api.post("/v1/notifications", {
+                "source": "switchboard", "category": "SYSTEM", "severity": "INFO",
+                "title": f"{job.title} switched {state}"[:200],
+                "body": f"Switched {state} in the Switch Board {source}."[:4000],
+                "link": "/automations",
+                "dedupe_key": f"switchboard-switch:{job.name}:{uuid.uuid4().hex}"[:200],
+            })
+        except CallFailed as exc:
+            log.warning("Couldn't record the switch in AI-TOS: %s", exc)
 
     def run_job(self, job: Job, reason: str | None = None) -> bool:
         """Run one job now. Returns True if it succeeded. Never raises."""
@@ -112,16 +175,26 @@ class Runner:
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()
 
     def loop(self) -> None:
         due = self.plan()
         log.info("Switch Board running: %s", ", ".join(sorted(due)) or "no jobs switched on")
         while not self._stop.is_set():
             now = self.now()
+            # Pick up switches changed in the app: start new jobs, drop switched-off ones.
+            wanted = {job.name: job for job in self.schedulable()}
+            for name in list(due):
+                if name not in wanted:
+                    del due[name]
+            for name, job in wanted.items():
+                if name not in due:
+                    due[name] = next_run(job.schedule, now)
             for name, when in list(due.items()):
                 if when <= now:
                     job = BY_NAME[name]
                     threading.Thread(target=self.run_job, args=(job,), name=name, daemon=True).start()
                     due[name] = next_run(job.schedule, now)
             wait = min((w - self.now()).total_seconds() for w in due.values()) if due else 60
-            self._stop.wait(max(0.2, min(wait, 30)))
+            self._wake.wait(max(0.2, min(wait, 30)))
+            self._wake.clear()
