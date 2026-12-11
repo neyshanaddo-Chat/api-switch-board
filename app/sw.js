@@ -1,6 +1,6 @@
-// Switch Board service worker (scope /switchboard/). Keeps a copy of the app for offline use and
+// Switch Board service worker (its own address, scope ./). Keeps a copy of the app for offline use and
 // always prefers the newest version. Live data (api/...) is never cached.
-const CACHE = 'switchboard-v2';
+const CACHE = 'switchboard-v3';
 const FILES = ['./', 'index.html', 'app.js', 'theme.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
@@ -17,7 +17,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith('/switchboard/')) return;
+  if (req.method !== 'GET' || !req.url.startsWith(self.registration.scope)) return;
   if (url.pathname.includes('/api/') || url.pathname.endsWith('version.json')) return;
   e.respondWith(
     fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }))

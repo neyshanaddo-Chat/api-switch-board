@@ -1,15 +1,24 @@
 {
-  "id": "/switchboard/",
+  "id": "./",
   "name": "Switch Board",
   "short_name": "Switch Board",
   "description": "Switch AI-TOS jobs on and off. Private, over Tailscale.",
-  "start_url": "/switchboard/",
-  "scope": "/switchboard/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#F4F6FA",
   "theme_color": "#FFFFFF",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }

@@ -77,17 +77,16 @@ Expect Price feed, Health check and Approval alerts `ON ok` with runs today and 
 
 Tonight at 20:00 the daily check-in should arrive in Discord from Switch Board.
 
-## P. The phone app (switch jobs on and off from your phone)
+## P. The Switch Board app (switch jobs on and off from your phone or laptop)
 
-Do this once Switch Board is running (D1 to D5) and AI-TOS PR "Switch Board app route" is merged. The app is served at the same private address as the AI-TOS app, under `/switchboard/`, so it uses the same PIN. Nothing new is opened: Caddy is already the only way in, over Tailscale.
+The app has its own private address, `https://srv1874790.tailc01d25.ts.net:8444/`, so it installs and opens as its own app. AI-TOS's Caddy serves it (a second site, `:81`, on `127.0.0.1:8081`) and Tailscale Serve makes it reachable on your tailnet only. Needs AI-TOS PRs 58 and "Switch Board on its own address" merged.
 
 **P1. Make the app key (no key on screen).** One random key, written to the two files that need it: Caddy's and Switch Board's. The phone never holds it.
 
 ```bash
-cd ~/projects/AI-TOS && git pull --ff-only && cd infrastructure/n8n && \
+cd ~/projects/AI-TOS/infrastructure/n8n && \
   (test -f switchboard-app.env || (umask 077 && printf 'SWITCHBOARD_APP_KEY=%s\n' "$(openssl rand -hex 32)" > switchboard-app.env)) && \
-  chmod 600 switchboard-app.env && \
-  cd ~/projects/api-switch-board && git pull --ff-only && cd deploy && \
+  chmod 600 switchboard-app.env && cd ~/projects/api-switch-board/deploy && \
   (umask 077 && sed -i '/^SWITCHBOARD_APP_KEY=/d' switchboard.env && grep '^SWITCHBOARD_APP_KEY=' ~/projects/AI-TOS/infrastructure/n8n/switchboard-app.env >> switchboard.env) && \
   grep -c '^SWITCHBOARD_APP_KEY=.\{64\}$' switchboard.env ~/projects/AI-TOS/infrastructure/n8n/switchboard-app.env
 ```
@@ -97,18 +96,26 @@ Both counts must be `1`.
 **P2. Restart Switch Board and Caddy** (the AI-TOS app blinks for a second; nothing else restarts):
 
 ```bash
-cd ~/projects/api-switch-board/deploy && sudo docker compose build && sudo docker compose up -d && \
-cd ~/projects/AI-TOS/infrastructure/n8n && sudo docker compose up -d --force-recreate caddy && sleep 3 && \
-curl -s http://127.0.0.1:8080/switchboard/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print('app can switch:', d['can_switch'], '| jobs on:', [j['name'] for j in d['jobs'] if j['on']])"
+cd ~/projects/api-switch-board/deploy && docker compose build && docker compose up -d && \
+cd ~/projects/AI-TOS/infrastructure/n8n && docker compose up -d --force-recreate caddy && sleep 3 && \
+curl -s http://127.0.0.1:8081/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print('app can switch:', d['can_switch'], '| jobs on:', [j['name'] for j in d['jobs'] if j['on']])"
 ```
 
-Expect `app can switch: True` and the five live jobs.
+Expect `app can switch: True` and the live jobs. (Use `sudo docker` if your user isn't in the docker group.)
 
-**P3. On your phone** (Tailscale on): open `https://srv1874790.tailc01d25.ts.net/switchboard/` in **Google Chrome**. In a browser tab it only shows **Download**. Press it, then open Switch Board from your home screen and unlock it with your AI-TOS PIN.
+**P3. Give it its own tailnet address (once, needs your sudo password):**
+
+```bash
+sudo tailscale serve --bg --https=8444 http://127.0.0.1:8081 && tailscale serve status
+```
+
+The status must list `:8444` next to the existing `:443` and `:8443`. Nothing is opened to the internet: Tailscale Serve is tailnet-only.
+
+**P4. Install it** (Tailscale on): open `https://srv1874790.tailc01d25.ts.net:8444/` in **Google Chrome** (phone) or Chrome/Edge (laptop). In a browser tab it only shows **Download**. Press it, open Switch Board from your home screen or Start menu, and choose a PIN (you can use the same digits as AI-TOS; Forgot PIN emails a code through AI-TOS). If you installed the earlier `/switchboard/` version, uninstall that one: the old link now forwards here.
 
 Every switch asks you to confirm, starts or stops the job straight away, and is logged three ways: the app's Activity tab, a Discord message, and an AI-TOS notification. A switch made in the app wins over `jobs.json` for that job. The app can't run the price guard drill, can't switch on unbuilt jobs, and can't trade, approve or change AI-TOS settings.
 
-**Undo the app only:** delete the key line from both files and run P2 again. The app then shows jobs but can't switch them.
+**Undo the app only:** `sudo tailscale serve --https=8444 off`, and delete the key line from both files and run P2 again.
 
 ## Undo
 
