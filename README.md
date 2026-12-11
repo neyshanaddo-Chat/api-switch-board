@@ -1,2 +1,31 @@
-# api switch board
+# API Switch Board
 
+Runs the AI-TOS jobs in place of n8n, and (from step 2) gives you one private app to see and switch them.
+
+**Step 1 (this code): the runner.** A small Python service on the VPS, next to AI-TOS, on its private Docker network. It calls the AI-TOS API on schedule and forwards AI-TOS's own messages to Discord, exactly as the n8n workflows did. AI-TOS still does all the work and every figure; the runner never trades, sizes or approves anything.
+
+| Job | Switch | Schedule (Perth) |
+|---|---|---|
+| Price feed | **on** | every minute |
+| Health check | **on** | every 5 minutes |
+| Approval alerts | **on** | every 5 minutes |
+| Daily check-in | **on** | 20:00 daily |
+| Error catcher | **on** | when a job fails: Discord first, then the app |
+| Paper trading (P) | off | every minute |
+| PIN reset email | off | every minute |
+| Agent traffic | off | every minute |
+| Governance auditor | off, not built yet | 23:00 daily |
+| Assistant inbox | off, not built yet | every 15 minutes |
+
+- Switches live in [`jobs.json`](jobs.json) and change only by a pull request the owner merges.
+- Keys and webhook addresses live only in `deploy/switchboard.env` on the VPS. Never in this repo, never in a chat.
+- Read-only status for the app: `GET /v1/status` on port 8200, inside the private network only.
+
+Deploy and cut-over steps: [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+```bash
+python -m switchboard                  # run on schedule
+python -m switchboard check --discord  # check the AI-TOS key and send one Discord test message
+python -m switchboard once health_check  # run one job now
+python -m pytest -q                    # tests (stand-in AI-TOS API and Discord, no network)
+```

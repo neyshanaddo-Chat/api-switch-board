@@ -1,0 +1,2 @@
+# The runner itself needs only the Python standard library.
+pytest==8.3.3
