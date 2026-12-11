@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Switch Board</title>
   <meta name="theme-color" content="#FFFFFF" id="themeColor">
-  <!-- Same light/dark choice as the AI-TOS app (shared on this server address), applied before the page draws. -->
+  <!-- Saved light/dark choice, applied before the page draws. -->
   <script src="theme.js"></script>
   <!-- Private app: it may only talk to the server it came from. No outside scripts, fonts or trackers. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
@@ -229,11 +229,10 @@
               <button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button>
             </div>
           </div>
-          <p class="muted small" style="margin:10px 0 0">Shared with the AI-TOS app on this device.</p>
-        </section>
+                  </section>
         <section class="card">
           <div style="font-weight:600;margin-bottom:6px">PIN</div>
-          <p class="muted small" style="margin:0 0 10px">The same 4-digit PIN as the AI-TOS app on this device. Changing it here changes it there too. Locks after 5 minutes away.</p>
+          <p class="muted small" style="margin:0 0 10px">Your 4-digit PIN for Switch Board on this device. Forgot it? Use Forgot PIN on the lock screen (AI-TOS emails you a code). Locks after 5 minutes away.</p>
           <div class="row"><button type="button" class="btn" id="changePinBtn">Change PIN</button><button type="button" class="btn" id="lockNowBtn">Lock now</button></div>
         </section>
         <section class="card">

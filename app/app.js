@@ -1,7 +1,7 @@
-// Switch Board phone app. Served at https://<tailnet host>/switchboard/ by AI-TOS's Caddy,
-// the same address as the AI-TOS app, so the PIN and light/dark choice are shared with it.
+// Switch Board app. Its own address: https://<tailnet host>:8444/ (served by AI-TOS's Caddy over Tailscale),
+// so it installs and opens as a separate app. Its PIN is kept on this device, like the AI-TOS app's.
 (() => {
-  const APP_VERSION = '2';
+  const APP_VERSION = '3';
   const LOCK_AFTER_MS = 5 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
   const ls = {
@@ -187,8 +187,8 @@
     }
   });
 
-  // ---------- 4-digit PIN lock: the same PIN as the AI-TOS app on this device ----------
-  // Stored as a salted PBKDF2 hash under the same key ('pin') the AI-TOS app uses, on this same address.
+  // ---------- 4-digit PIN lock (same lock as the AI-TOS app) ----------
+  // Stored on this device as a salted PBKDF2 hash. Forgot PIN uses AI-TOS's emailed code.
   const PIN_KEY = 'pin';
   const dots = $('pinDots').children, msg = $('lockMsg');
   let mode = 'unlock';
@@ -205,7 +205,7 @@
   function setMode(m) {
     mode = m; entry = ''; drawDots();
     $('lockTitle').textContent = { set: 'Choose a 4-digit PIN', confirm: 'Enter it again', unlock: 'Unlock Switch Board', change: 'Enter your current PIN' }[m];
-    $('lockNote').textContent = m === 'set' ? 'This becomes your PIN for Switch Board and AI-TOS on this device.' : (m === 'unlock' ? 'Same PIN as your AI-TOS app.' : '');
+    $('lockNote').textContent = m === 'set' ? 'You will use this PIN to open Switch Board on this device. You can use the same digits as AI-TOS.' : '';
     $('forgotBtn').hidden = m !== 'unlock';
     closeReset();
     $('lockCancel').hidden = !(m === 'change' || (m === 'set' && stored()));
@@ -301,7 +301,7 @@
     drawReset();
   }
   async function aitosPost(path, body) {
-    // The AI-TOS app's own forgot-PIN route, on this same address.
+    // AI-TOS's forgot-PIN route (Caddy passes only these two requests on).
     const res = await fetch('/api/v1/' + path, {
       method: 'POST', cache: 'no-store', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body),
