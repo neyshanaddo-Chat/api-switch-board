@@ -100,6 +100,10 @@ def main(argv: list[str]) -> int:
 
     ctx, store = build(settings)
     ctx.drill = drill
+    # Switches the owner changed in the app win over jobs.json (refused ones are ignored with a warning).
+    for name, on in store.switch_overrides().items():
+        if name in BY_NAME and BY_NAME[name].built:
+            switches[name] = on
 
     if argv[:1] == ["check"]:
         return check(ctx, "--discord" in argv)

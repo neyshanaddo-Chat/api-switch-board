@@ -10,7 +10,7 @@ Switch Board runs the AI-TOS jobs in place of n8n. Step 1 moves the five live on
 | Daily check-in | every day 20:00 | `POST /v1/reports/daily` | the check-in |
 | Error catcher | when any job fails | `POST /v1/notifications` | Discord first, then the app |
 
-Paper trading (P), PIN reset email and Agent traffic are built and **off**. The Governance auditor is built and **off** until you switch it on (steps G below). The Assistant inbox agent is not built in Switch Board yet and can't be switched on. Only `jobs.json` switches jobs, and it only changes by a pull request you merge.
+Paper trading (P), PIN reset email and Agent traffic are built and **off**. The Governance auditor is built and **off** until you switch it on (steps G below). The Assistant inbox agent is not built in Switch Board yet and can't be switched on. `jobs.json` sets which jobs are on at first deploy; after that you switch them in the phone app (section P).
 
 Nothing new is opened: the runner publishes no port. It joins the AI-TOS Docker network so it reaches `ai-tos-api:8100` exactly as n8n does. No database change, no firewall change.
 
@@ -76,6 +76,39 @@ sudo docker ps --format '{{.Names}} {{.Ports}}' | grep switchboard
 Expect Price feed, Health check and Approval alerts `ON ok` with runs today and 0 failures; Daily check-in `ON` with no run until 20:00. The `docker ps` line must show no published port. In the AI-TOS app, Home should show prices "as of" the last minute.
 
 Tonight at 20:00 the daily check-in should arrive in Discord from Switch Board.
+
+## P. The phone app (switch jobs on and off from your phone)
+
+Do this once Switch Board is running (D1 to D5) and AI-TOS PR "Switch Board app route" is merged. The app is served at the same private address as the AI-TOS app, under `/switchboard/`, so it uses the same PIN. Nothing new is opened: Caddy is already the only way in, over Tailscale.
+
+**P1. Make the app key (no key on screen).** One random key, written to the two files that need it: Caddy's and Switch Board's. The phone never holds it.
+
+```bash
+cd ~/projects/AI-TOS && git pull --ff-only && cd infrastructure/n8n && \
+  (test -f switchboard-app.env || (umask 077 && printf 'SWITCHBOARD_APP_KEY=%s\n' "$(openssl rand -hex 32)" > switchboard-app.env)) && \
+  chmod 600 switchboard-app.env && \
+  cd ~/projects/api-switch-board && git pull --ff-only && cd deploy && \
+  (umask 077 && sed -i '/^SWITCHBOARD_APP_KEY=/d' switchboard.env && grep '^SWITCHBOARD_APP_KEY=' ~/projects/AI-TOS/infrastructure/n8n/switchboard-app.env >> switchboard.env) && \
+  grep -c '^SWITCHBOARD_APP_KEY=.\{64\}$' switchboard.env ~/projects/AI-TOS/infrastructure/n8n/switchboard-app.env
+```
+
+Both counts must be `1`.
+
+**P2. Restart Switch Board and Caddy** (the AI-TOS app blinks for a second; nothing else restarts):
+
+```bash
+cd ~/projects/api-switch-board/deploy && sudo docker compose build && sudo docker compose up -d && \
+cd ~/projects/AI-TOS/infrastructure/n8n && sudo docker compose up -d --force-recreate caddy && sleep 3 && \
+curl -s http://127.0.0.1:8080/switchboard/api/status | python3 -c "import json,sys; d=json.load(sys.stdin); print('app can switch:', d['can_switch'], '| jobs on:', [j['name'] for j in d['jobs'] if j['on']])"
+```
+
+Expect `app can switch: True` and the five live jobs.
+
+**P3. On your phone** (Tailscale on): open `https://srv1874790.tailc01d25.ts.net/switchboard/` in **Google Chrome**. In a browser tab it only shows **Download**. Press it, then open Switch Board from your home screen and unlock it with your AI-TOS PIN.
+
+Every switch asks you to confirm, starts or stops the job straight away, and is logged three ways: the app's Activity tab, a Discord message, and an AI-TOS notification. A switch made in the app wins over `jobs.json` for that job. The app can't run the price guard drill, can't switch on unbuilt jobs, and can't trade, approve or change AI-TOS settings.
+
+**Undo the app only:** delete the key line from both files and run P2 again. The app then shows jobs but can't switch them.
 
 ## Undo
 

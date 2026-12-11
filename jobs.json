@@ -1,5 +1,5 @@
 {
-  "_comment": "Which jobs Switch Board runs. Only the owner changes this, by merging a pull request. Before switching a job on here, switch the same workflow OFF in n8n, or it runs twice.",
+  "_comment": "Which jobs Switch Board runs when first deployed. After that the owner switches them in the Switch Board app (PIN-locked, over Tailscale), and an app switch wins over this file for that job. Before switching a job on, switch the same workflow OFF in n8n, or it runs twice.",
   "jobs": {
     "price_feed": true,
     "health_check": true,
