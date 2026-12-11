@@ -1,7 +1,7 @@
 // Switch Board phone app. Served at https://<tailnet host>/switchboard/ by AI-TOS's Caddy,
 // the same address as the AI-TOS app, so the PIN and light/dark choice are shared with it.
 (() => {
-  const APP_VERSION = '1';
+  const APP_VERSION = '2';
   const LOCK_AFTER_MS = 5 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
   const ls = {
@@ -372,35 +372,32 @@
   const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function gated() { return document.body.classList.contains('gated'); }
+  // The Download button always shows. Where Chrome offers one-press install it installs straight away;
+  // otherwise it shows the two steps for this phone.
+  function steps() {
+    return isIOS
+      ? 'On iPhone: tap Share (the square with the arrow), then \u201cAdd to Home Screen\u201d.'
+      : 'In Chrome: tap \u22ee (top right), then \u201cInstall app\u201d or \u201cAdd to Home screen\u201d.';
+  }
   function drawGate(justInstalled) {
     const on = !installed();
     document.body.classList.toggle('gated', on);
     $('gate').hidden = !on;
     if (!on) return;
-    $('gateBtn').hidden = !installPrompt;
-    if (justInstalled) {
-      $('gateMsg').textContent = 'Downloaded. Open Switch Board from your home screen or apps.';
-      $('gateSteps').textContent = '';
-    } else if (installPrompt) {
-      $('gateMsg').textContent = 'Download the app to use it.';
-      $('gateSteps').textContent = '';
-    } else if (isIOS) {
-      $('gateMsg').textContent = 'Download the app to use it.';
-      $('gateSteps').textContent = 'On iPhone: tap Share (the square with the arrow), then “Add to Home Screen”.';
-    } else {
-      $('gateMsg').textContent = 'Open this link in Google Chrome to download the app.';
-      $('gateSteps').textContent = '';
-    }
+    $('gateBtn').hidden = !!justInstalled;
+    $('gateMsg').textContent = justInstalled ? 'Downloaded. Open Switch Board from your home screen or apps.' : 'Download the app to use it.';
+    if (justInstalled) $('gateSteps').textContent = '';
   }
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; drawGate(); });
   window.addEventListener('appinstalled', () => { installPrompt = null; drawGate(true); });
   $('gateBtn').addEventListener('click', async () => {
-    if (!installPrompt) return;
+    if (!installPrompt) { $('gateSteps').textContent = steps(); return; }
     installPrompt.prompt();
     let accepted = false;
     try { accepted = (await installPrompt.userChoice).outcome === 'accepted'; } catch (_) {}
     installPrompt = null;
     drawGate(accepted);
+    if (!accepted) $('gateSteps').textContent = '';
   });
   matchMedia('(display-mode: standalone)').addEventListener?.('change', () => { drawGate(); if (!gated()) refresh(); });
   drawGate();
