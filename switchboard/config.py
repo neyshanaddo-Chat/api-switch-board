@@ -31,6 +31,7 @@ class Settings:
     smtp_user: str | None = None
     smtp_password: str | None = field(default=None, repr=False)
     smtp_from: str | None = None
+    openai_key: str | None = field(default=None, repr=False)
     data_dir: Path = Path("/data")
     status_host: str = "0.0.0.0"
     status_port: int = 8200
@@ -61,6 +62,7 @@ def load_settings() -> Settings:
         smtp_user=os.environ.get("SMTP_USER") or None,
         smtp_password=os.environ.get("SMTP_PASSWORD") or None,
         smtp_from=os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or None,
+        openai_key=(os.environ.get("OPENAI_API_KEY") or "").strip() or None,
         data_dir=Path(os.environ.get("SWITCHBOARD_DATA_DIR") or "/data"),
         status_host=os.environ.get("SWITCHBOARD_STATUS_HOST") or "0.0.0.0",
         status_port=int(os.environ.get("SWITCHBOARD_STATUS_PORT") or 8200),
@@ -88,3 +90,22 @@ def load_switches(path: Path, known: set[str]) -> dict[str, bool]:
         if not isinstance(on, bool):
             raise ConfigError(f"{path}: {name} must be true or false")
     return {name: switches.get(name, False) for name in known}
+
+
+def load_extras(path: Path) -> tuple[dict, dict[str, bool]]:
+    """jobs.json's "drill" settings and "triggers" switches (both optional)."""
+    raw = json.loads(Path(path).read_text())
+    drill = raw.get("drill") or {}
+    if not isinstance(drill, dict):
+        raise ConfigError(f"{path}: drill must be an object")
+    strategies = drill.get("strategies", "all")
+    if not (strategies == "all" or (isinstance(strategies, list) and strategies and all(isinstance(x, str) for x in strategies))):
+        raise ConfigError(f'{path}: drill.strategies must be "all" or a list of strategy names')
+    triggers = {k: v for k, v in (raw.get("triggers") or {}).items() if not k.startswith("_")}
+    for k, v in triggers.items():
+        if k not in KNOWN_TRIGGERS or not isinstance(v, bool):
+            raise ConfigError(f"{path}: triggers.{k} is not a known true/false switch")
+    return drill, {k: triggers.get(k, False) for k in KNOWN_TRIGGERS}
+
+
+KNOWN_TRIGGERS = ("auditor_on_price_guard",)

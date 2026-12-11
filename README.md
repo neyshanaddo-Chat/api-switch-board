@@ -14,11 +14,13 @@ Runs the AI-TOS jobs in place of n8n, and (from step 2) gives you one private ap
 | Paper trading (P) | off | every minute |
 | PIN reset email | off | every minute |
 | Agent traffic | off | every minute |
-| Governance auditor | off, not built yet | 23:00 daily |
+| Governance auditor | off (built) | 23:00 daily, and at once + 5 min later whenever the price guard refuses a price |
+| Price guard drill (P) | off, run by hand | never on a schedule: `once price_guard_drill` |
 | Assistant inbox | off, not built yet | every 15 minutes |
 
 - Switches live in [`jobs.json`](jobs.json) and change only by a pull request the owner merges.
 - Keys and webhook addresses live only in `deploy/switchboard.env` on the VPS. Never in this repo, never in a chat.
+- **Price guard drill**: sends AI-TOS one deliberately wrong price (latest real price × `drill.multiplier`) for one strategy, several, or `"all"`, paper (P) only. AI-TOS should refuse it and pause those strategies' paper runs; the fake price is never saved and the real jobs keep running. Every refused price (drill or real) triggers the Governance auditor, and AI-TOS labels it DRILL, FALSE PRICE, REAL MOVE or CHECKING. Needs AI-TOS PR 57 (CP23).
 - Read-only status for the app: `GET /v1/status` on port 8200, inside the private network only.
 
 Deploy and cut-over steps: [docs/RUNBOOK.md](docs/RUNBOOK.md).
@@ -27,5 +29,6 @@ Deploy and cut-over steps: [docs/RUNBOOK.md](docs/RUNBOOK.md).
 python -m switchboard                  # run on schedule
 python -m switchboard check --discord  # check the AI-TOS key and send one Discord test message
 python -m switchboard once health_check  # run one job now
+python -m switchboard once price_guard_drill --strategies "Trend v1"   # drill one strategy (or "Trend v1,Other v2", or all)
 python -m pytest -q                    # tests (stand-in AI-TOS API and Discord, no network)
 ```
