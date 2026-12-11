@@ -141,3 +141,47 @@ class Mailer:
                 smtp.send_message(msg)
         except (smtplib.SMTPException, OSError) as exc:
             raise CallFailed(f"email: {type(exc).__name__}") from None
+
+
+class OpenAI:
+    """Chat completions for the AI-TOS agents. The key is the auditor's own OpenAI project key."""
+
+    URL = "https://api.openai.com/v1/chat/completions"
+
+    def __init__(self, api_key: str | None, opener: Callable = urllib.request.urlopen,
+                 sleep: Callable[[float], None] = time.sleep, url: str | None = None) -> None:
+        self._key = api_key
+        self._open = opener
+        self._sleep = sleep
+        self.url = url or self.URL
+
+    @property
+    def configured(self) -> bool:
+        return bool(self._key)
+
+    def chat(self, model: str, system: str, user: str, tries: int = 2, wait: float = 10) -> tuple[str, int, int]:
+        """Returns (text, input_tokens, output_tokens)."""
+        if not self._key:
+            raise CallFailed("OpenAI isn't set up (OPENAI_API_KEY)")
+        payload = json.dumps({"model": model, "messages": [{"role": "system", "content": system},
+                                                           {"role": "user", "content": user}]}).encode()
+        last = "no attempt"
+        for attempt in range(1, tries + 1):
+            req = urllib.request.Request(self.url, data=payload, method="POST")
+            req.add_header("Authorization", f"Bearer {self._key}")
+            req.add_header("Content-Type", "application/json")
+            try:
+                with self._open(req, timeout=90) as res:
+                    data = json.loads(res.read())
+                text = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+                usage = data.get("usage") or {}
+                if text.strip():
+                    return text.strip(), int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
+                last = "empty reply"
+            except urllib.error.HTTPError as exc:
+                last = f"HTTP {exc.code}"
+            except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+                last = f"can't reach OpenAI ({type(exc).__name__})"
+            if attempt < tries:
+                self._sleep(wait)
+        raise CallFailed(f"OpenAI: {last}")

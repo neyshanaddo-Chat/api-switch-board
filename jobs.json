@@ -10,6 +10,17 @@
     "pin_reset_email": false,
     "agent_traffic": false,
     "governance_auditor": false,
+    "price_guard_drill": false,
     "assistant_inbox": false
+  },
+  "_drill": "Paper (P) only. strategies: \"all\" or a list of names, e.g. [\"Trend v1\"]. multiplier 0.3 = a price 70% too low. Run by hand: python -m switchboard once price_guard_drill [--strategies \"Trend v1\"] [--asset ETH] [--multiplier 5]",
+  "drill": {
+    "asset": "BTC",
+    "multiplier": 0.3,
+    "strategies": "all"
+  },
+  "_triggers": "auditor_on_price_guard: every price the guard refuses, and every drill, starts a Governance auditor run (now, and again 5 minutes later for a live-feed refusal, once later prices show whether it was a false price). Its report goes to the assistant and to Discord.",
+  "triggers": {
+    "auditor_on_price_guard": true
   }
 }

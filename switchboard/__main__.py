@@ -12,12 +12,23 @@ import logging
 import signal
 import sys
 
-from .clients import AitosApi, CallFailed, Discord, Mailer
-from .config import ConfigError, load_settings, load_switches
+from .clients import AitosApi, CallFailed, Discord, Mailer, OpenAI
+from .config import ConfigError, load_extras, load_settings, load_switches
 from .jobs import BY_NAME, Context
 from .scheduler import Runner
 from .status import make_server, serve_in_background
 from .store import Store
+
+
+class _InlineTimer:
+    """Runs a triggered job at once in this thread (delayed follow-ups are skipped in a one-off command)."""
+
+    def __init__(self, delay, fn, args=(), kwargs=None):
+        self.delay, self.fn, self.args, self.kwargs, self.daemon = delay, fn, args, kwargs or {}, True
+
+    def start(self):
+        if self.delay == 0:
+            self.fn(*self.args, **self.kwargs)
 
 
 def build(settings) -> tuple[Context, Store]:
@@ -27,6 +38,7 @@ def build(settings) -> tuple[Context, Store]:
         agents_discord=Discord(settings.agents_discord_webhook, "AI-TOS Agents Discord"),
         mailer=Mailer(settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.smtp_password),
         mail_from=settings.smtp_from,
+        openai=OpenAI(settings.openai_key),
     )
     return ctx, Store(settings.data_dir / "switchboard.db")
 
@@ -53,6 +65,7 @@ def check(ctx: Context, send_discord: bool) -> int:
             print(f"{d.label}: FAILED. {exc}")
             ok = False
     print(f"Email: {'set up' if ctx.mailer.configured else 'not set up (only PIN reset needs it)'}")
+    print(f"OpenAI: {'set up' if ctx.openai and ctx.openai.configured else 'not set up (the auditor then sends AI-TOS findings as they are)'}")
     return 0 if ok else 1
 
 
@@ -61,6 +74,7 @@ def main(argv: list[str]) -> int:
     try:
         settings = load_settings()
         switches = load_switches(settings.jobs_file, set(BY_NAME))
+        drill, triggers = load_extras(settings.jobs_file)
     except ConfigError as exc:
         print(f"Switch Board can't start: {exc}", file=sys.stderr)
         return 2
@@ -85,18 +99,28 @@ def main(argv: list[str]) -> int:
         return 2
 
     ctx, store = build(settings)
+    ctx.drill = drill
 
     if argv[:1] == ["check"]:
         return check(ctx, "--discord" in argv)
-    runner = Runner(ctx, store, switches, settings.timezone)
     if argv[:1] == ["once"]:
+        # One job by hand: a triggered auditor runs straight after it, in this same command.
+        runner = Runner(ctx, store, switches, settings.timezone, triggers=triggers, timer=_InlineTimer)
         if len(argv) < 2 or argv[1] not in BY_NAME or BY_NAME[argv[1]].run is None:
             print("Usage: python -m switchboard once " + "|".join(n for n, j in BY_NAME.items() if j.run))
             return 2
+        if argv[1] == "price_guard_drill":
+            for flag, key in (("--asset", "asset"), ("--multiplier", "multiplier"), ("--strategies", "strategies")):
+                if flag in argv and argv.index(flag) + 1 < len(argv):
+                    value = argv[argv.index(flag) + 1]
+                    ctx.drill[key] = (value if value == "all" else [v.strip() for v in value.split(",") if v.strip()]) \
+                        if key == "strategies" else (value.upper() if key == "asset" else float(value))
+            print(f"Drill (P): {ctx.drill}")
         ok = runner.run_job(BY_NAME[argv[1]])
         print(f"{argv[1]}: {'ok' if ok else 'FAILED'} ({store.states().get(argv[1], {}).get('last_summary')})")
         return 0 if ok else 1
 
+    runner = Runner(ctx, store, switches, settings.timezone, triggers=triggers)
     server = make_server(runner, settings.status_host, settings.status_port)
     serve_in_background(server)
     signal.signal(signal.SIGTERM, lambda *_: runner.stop())

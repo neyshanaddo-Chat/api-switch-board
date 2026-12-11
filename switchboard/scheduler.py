@@ -34,8 +34,13 @@ def next_run(schedule: Schedule, after: datetime) -> datetime:
 
 class Runner:
     def __init__(self, ctx: Context, store: Store, switches: dict[str, bool], tz: str = "Australia/Perth",
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time, triggers: dict[str, bool] | None = None,
+                 timer: Callable = threading.Timer) -> None:
         self.ctx = ctx
+        self.triggers = dict(triggers or {})
+        self._timer = timer
+        self._last_trigger: dict[tuple[str, float], float] = {}
+        ctx.trigger = self.trigger
         self.store = store
         self.switches = dict(switches)
         self.tz = ZoneInfo(tz)
@@ -52,7 +57,21 @@ class Runner:
         return [BY_NAME[n] for n, on in self.switches.items()
                 if on and BY_NAME[n].run is not None and BY_NAME[n].schedule is not None]
 
-    def run_job(self, job: Job) -> bool:
+    def trigger(self, name: str, delay: float, reason: str) -> None:
+        """A job asks for another job (only the auditor, after the price guard, today). Allowed only when the
+        matching trigger switch in jobs.json is on. At most one per job and delay every 4 minutes."""
+        if name != "governance_auditor" or not self.triggers.get("auditor_on_price_guard"):
+            return
+        now = self._clock()
+        key = (name, delay)
+        if now - self._last_trigger.get(key, -1e9) < 240:
+            return
+        self._last_trigger[key] = now
+        t = self._timer(delay, self.run_job, args=(BY_NAME[name],), kwargs={"reason": reason})
+        t.daemon = True
+        t.start()
+
+    def run_job(self, job: Job, reason: str | None = None) -> bool:
         """Run one job now. Returns True if it succeeded. Never raises."""
         with self._lock:
             if job.name in self._running:
@@ -62,7 +81,7 @@ class Runner:
         day = self.now().date().isoformat()
         run_id = uuid.uuid4().hex
         try:
-            summary = job.run(self.ctx)
+            summary = job.run(self.ctx, reason=reason) if reason else job.run(self.ctx)
             self.store.record(job.name, True, summary, day)
             return True
         except JobFailed as exc:
