@@ -47,6 +47,9 @@ def snapshot(runner: Runner) -> dict[str, Any]:
         "timezone": str(runner.tz),
         "discord": {"main": runner.ctx.discord.configured, "agents": runner.ctx.agents_discord.configured},
         "email": runner.ctx.mailer.configured,
+        "openai": bool(runner.ctx.openai and runner.ctx.openai.configured),
+        "triggers": runner.triggers,
+        "drill": runner.ctx.drill,
         "jobs": jobs,
         "recent_failures": runner.store.recent_failures(20),
     }

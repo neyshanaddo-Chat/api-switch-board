@@ -11,7 +11,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .clients import AitosApi, CallFailed, Discord, Mailer
+from pathlib import Path
+
+from .clients import AitosApi, CallFailed, Discord, Mailer, OpenAI
+
+AUDITOR_PROMPT = (Path(__file__).parent / "prompts" / "governance_auditor.md").read_text()
 
 
 class JobFailed(Exception):
@@ -29,6 +33,10 @@ class Context:
     mailer: Mailer
     mail_from: str | None = None
     sleep: Callable[[float], None] = time.sleep
+    openai: OpenAI | None = None
+    drill: dict = field(default_factory=dict)            # jobs.json "drill": asset, multiplier, strategies
+    # Set by the runner: ask for another job to run, e.g. the auditor after a false price.
+    trigger: Callable[[str, float, str], None] = lambda name, delay, reason: None
 
 
 @dataclass(frozen=True)
@@ -76,9 +84,76 @@ def _forward_new_alerts(ctx: Context, result: dict, step: str) -> str:
 # --- The five jobs that are live today -----------------------------------------
 
 def price_feed(ctx: Context) -> str:
-    """POST /v1/market/prices/fetch. The API also runs the once-a-day new-coin check."""
-    _step("Fetch CoinSpot prices", lambda: ctx.api.post("/v1/market/prices/fetch", timeout=30))
+    """POST /v1/market/prices/fetch. The API also runs the once-a-day new-coin check and the price guard (CP23)."""
+    result = _step("Fetch CoinSpot prices", lambda: ctx.api.post("/v1/market/prices/fetch", timeout=30))
+    refused = (result.get("price_guard") or {}).get("not_believed") or []
+    if refused:
+        # A price AI-TOS didn't believe: tell Discord, audit now, and audit again once later prices
+        # show whether it was a false price or a real move.
+        for alert in result.get("new_alerts") or []:
+            if isinstance(alert, dict) and alert.get("text"):
+                try:
+                    ctx.discord.send(alert["text"])
+                except CallFailed:
+                    pass
+        reason = "Price guard: " + ", ".join(refused) + " price not believed"
+        ctx.trigger("governance_auditor", 0, reason)
+        ctx.trigger("governance_auditor", 300, reason + " (follow-up: was it a false price?)")
+        return "price guard refused " + ", ".join(refused)
     return "prices recorded"
+
+
+def price_guard_drill(ctx: Context) -> str:
+    """Paper (P) drill: a fake price through AI-TOS's price guard. AI-TOS never stores it."""
+    body = {"mode": "P", "asset": ctx.drill.get("asset", "BTC"), "multiplier": ctx.drill.get("multiplier", 0.3),
+            "strategies": ctx.drill.get("strategies", "all")}
+    result = _step("Send the fake price", lambda: ctx.api.post("/v1/drills/price-guard", body, timeout=30))
+    for alert in result.get("new_alerts") or []:
+        if isinstance(alert, dict) and alert.get("text"):
+            _step("Tell Discord", lambda a=alert: ctx.discord.send(a["text"]))
+    caught = bool(result.get("caught"))
+    paused = ", ".join(f"{p.get('strategy')} ({p.get('asset')})" for p in result.get("paused") or []) or "nothing"
+    ctx.trigger("governance_auditor", 0, f"Price guard drill on {body['asset']} x{body['multiplier']}")
+    if not caught:
+        raise JobFailed("Check the result", f"The price guard MISSED a fake {body['asset']} price "
+                                             f"(A${result.get('fake_price')} vs A${result.get('real_price')})")
+    return f"caught A${result.get('fake_price')} vs A${result.get('real_price')}; paused {paused}"
+
+
+def governance_auditor(ctx: Context, reason: str | None = None) -> str:
+    """The n8n Governance auditor, one for one; when started by the price guard it also posts to Discord."""
+    agent = "/v1/agents/governance_auditor"
+    task = reason or "Nightly governance audit"
+    started = _step("Start run", lambda: ctx.api.post(agent + "/runs", {"task": task[:200]}, timeout=30))
+    if not started.get("accepted"):
+        return "not run: " + str(started.get("reason") or "refused by AI-TOS")
+    run_id = started["run_id"]
+    audit = _step("Today's checks (AI-TOS)", lambda: ctx.api.get("/v1/audit/daily", timeout=30))
+    import json as _json
+    text, tokens_in, tokens_out, failed = None, 0, 0, False
+    try:
+        if ctx.openai is None:
+            raise CallFailed("OpenAI isn't set up")
+        text, tokens_in, tokens_out = ctx.openai.chat(started.get("model") or "gpt-5-mini", AUDITOR_PROMPT,
+                                                      _json.dumps(audit))
+    except CallFailed:
+        failed = True     # a breach is never lost: AI-TOS's own findings go instead
+        text = "\n".join([f"Overall: {audit.get('overall')} (the report writer failed; AI-TOS's findings follow as they are)."]
+                         + [f"{c.get('status')}: {c.get('title')}: {c.get('detail')}"
+                            + "".join(f"\n  - {i.get('finding')}" for i in c.get("items") or [] if isinstance(i, dict) and i.get("finding"))
+                            for c in audit.get("checks") or []])
+    label = {"OK": "all rules kept", "WARNING": "items to check", "CRITICAL": "breaches found"}.get(audit.get("overall"), "result")
+    subject = (f"Price guard audit {audit.get('day')}: {label}" if reason else f"Nightly audit {audit.get('day')}: {label}")
+    _step("Send to the assistant", lambda: ctx.api.post(agent + "/messages", {
+        "to": "assistant", "kind": audit.get("message_kind", "REPORT"), "subject": subject,
+        "body": text[:7900], "run_id": run_id}, timeout=30))
+    finish = {"status": "FAILED" if failed else "SUCCEEDED", "input_tokens": tokens_in, "output_tokens": tokens_out}
+    if failed:
+        finish["error"] = "Report writer failed; raw findings sent instead"
+    _step("Finish run", lambda: ctx.api.post(f"{agent}/runs/{run_id}/finish", finish, timeout=30))
+    if reason:
+        _step("Tell Discord", lambda: ctx.discord.send(f"**Governance auditor: {subject}**\n{text}"[:1990]))
+    return subject + (" (raw findings: report writer failed)" if failed else "")
 
 
 def health_check(ctx: Context) -> str:
@@ -221,8 +296,11 @@ JOBS: tuple[Job, ...] = (
         "Emails your Forgot PIN code.", needs=("email",)),
     Job("agent_traffic", "Agent traffic", Schedule(every_minutes=1), agent_traffic,
         "Copies agent messages to #ai-tos-agents.", needs=("agents_discord",)),
-    Job("governance_auditor", "Governance auditor", Schedule(daily_at=(23, 0)), None,
-        "Nightly rules check written up by an AI agent. Not built in Switch Board yet.", built=False),
+    Job("governance_auditor", "Governance auditor", Schedule(daily_at=(23, 0)), governance_auditor,
+        "Nightly rules check written up by an AI agent (gpt-5-mini), sent to the assistant.", needs=("openai",)),
+    Job("price_guard_drill", "Price guard drill (P)", None, price_guard_drill,
+        "Sends AI-TOS a fake price to prove the price guard pauses the chosen paper (P) strategies. Never stored. "
+        "Run it by hand: python -m switchboard once price_guard_drill"),
     Job("assistant_inbox", "Assistant inbox", Schedule(every_minutes=15), None,
         "Summarises agent messages for you. Not built in Switch Board yet.", built=False),
 )

@@ -4,13 +4,13 @@ Switch Board runs the AI-TOS jobs in place of n8n. Step 1 moves the five live on
 
 | Job | When (Perth) | Calls AI-TOS | Discord |
 |---|---|---|---|
-| Price feed | every minute | `POST /v1/market/prices/fetch` | never (a failure is quiet; Health check raises one stale-price alert) |
+| Price feed | every minute | `POST /v1/market/prices/fetch` | only a refused price (price guard, from AI-TOS PR 57); a failure is quiet and Health check raises one stale-price alert |
 | Health check | every 5 minutes | `POST /v1/checks/health` | each new problem |
 | Approval alerts | every 5 minutes | `POST /v1/checks/approvals` | each new approval |
 | Daily check-in | every day 20:00 | `POST /v1/reports/daily` | the check-in |
 | Error catcher | when any job fails | `POST /v1/notifications` | Discord first, then the app |
 
-Paper trading (P), PIN reset email and Agent traffic are built and **off**. The Governance auditor and Assistant inbox agents are not built in Switch Board yet and can't be switched on. Only `jobs.json` switches jobs, and it only changes by a pull request you merge.
+Paper trading (P), PIN reset email and Agent traffic are built and **off**. The Governance auditor is built and **off** until you switch it on (steps G below). The Assistant inbox agent is not built in Switch Board yet and can't be switched on. Only `jobs.json` switches jobs, and it only changes by a pull request you merge.
 
 Nothing new is opened: the runner publishes no port. It joins the AI-TOS Docker network so it reaches `ai-tos-api:8100` exactly as n8n does. No database change, no firewall change.
 
@@ -92,3 +92,32 @@ To switch a job on or off: a pull request that changes `jobs.json` (switch the n
 ```bash
 cd ~/projects/api-switch-board && git pull --ff-only && cd deploy && sudo docker compose build && sudo docker compose up -d
 ```
+
+## G. Price guard drill and the auditor (paper only)
+
+Do these after AI-TOS PR 57 (CP23 price guard) is merged and deployed with its own runbook, `docs/runbooks/CP23_PRICE_GUARD.md`.
+
+**G1. Give the auditor its OpenAI key (no key on screen).** Make a new OpenAI project for the Governance auditor, create its key, then:
+
+```bash
+cd ~/projects/api-switch-board/deploy && read -rs -p "Paste the auditor's OpenAI key, then Enter: " K && echo && \
+  printf 'OPENAI_API_KEY=%s\n' "$K" | sudo tee -a switchboard.env >/dev/null && unset K && \
+  sudo docker compose run --rm switchboard python -m switchboard check
+```
+
+It should print `OpenAI: set up`. Without a key the auditor still runs and sends AI-TOS's findings as they are.
+
+**G2. Switch the auditor on** by a pull request that sets `"governance_auditor": true` in `jobs.json` (switch the n8n Governance auditor workflow off first), then the "Later changes" command below. `"triggers": {"auditor_on_price_guard": true}` makes it audit at once, and again 5 minutes later, every time AI-TOS refuses a price, so it can say DRILL, FALSE PRICE or REAL MOVE.
+
+**G3. Run a drill.** It never runs on a schedule and works only on paper (P) strategies. The real jobs keep running while it does.
+
+```bash
+cd ~/projects/api-switch-board/deploy
+sudo docker compose run --rm switchboard python -m switchboard once price_guard_drill --strategies "Trend v1"        # one
+sudo docker compose run --rm switchboard python -m switchboard once price_guard_drill --strategies "Trend v1,Other v2" # several
+sudo docker compose run --rm switchboard python -m switchboard once price_guard_drill --strategies all                # all
+```
+
+Add `--asset ETH` or `--multiplier 3` to change the coin or how wrong the price is (default BTC at 0.3 times the real price). In Discord you should see **Drill passed** and the strategies it paused, then the auditor's report saying DRILL. If the guard misses it, the error catcher sends **Drill missed** instead.
+
+**G4. Resume the paused strategies** in AI-TOS with CP23 runbook step G3. They stay paused until you do.

@@ -38,8 +38,8 @@ def test_jobs_json_refuses_typos(tmp_path):
 
 
 def test_unbuilt_agents_cannot_be_switched_on():
-    assert not BY_NAME["governance_auditor"].built and BY_NAME["governance_auditor"].run is None
-    assert not BY_NAME["assistant_inbox"].built
+    assert not BY_NAME["assistant_inbox"].built and BY_NAME["assistant_inbox"].run is None
+    assert BY_NAME["governance_auditor"].built   # built for the price guard (still off on its nightly schedule)
 
 
 # --- each job calls AI-TOS the way its n8n workflow did ---------------------------
