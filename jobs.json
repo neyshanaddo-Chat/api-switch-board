@@ -1,0 +1,15 @@
+{
+  "_comment": "Which jobs Switch Board runs. Only the owner changes this, by merging a pull request. Before switching a job on here, switch the same workflow OFF in n8n, or it runs twice.",
+  "jobs": {
+    "price_feed": true,
+    "health_check": true,
+    "approval_alerts": true,
+    "daily_check_in": true,
+    "error_catcher": true,
+    "paper_trading": false,
+    "pin_reset_email": false,
+    "agent_traffic": false,
+    "governance_auditor": false,
+    "assistant_inbox": false
+  }
+}

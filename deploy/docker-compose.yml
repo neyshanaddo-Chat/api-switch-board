@@ -1,0 +1,29 @@
+# Switch Board runner, next to AI-TOS on the VPS.
+#
+# It publishes NO port. It joins the AI-TOS compose network so it can reach
+# http://ai-tos-api:8100, exactly as n8n does, and nothing else can reach it.
+# See docs/RUNBOOK.md.
+
+services:
+  switchboard:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: switchboard:local
+    container_name: ai-tos-switchboard
+    restart: unless-stopped
+    env_file:
+      - ./switchboard.env
+    volumes:
+      - switchboard_data:/data
+    networks:
+      - aitos
+
+networks:
+  aitos:
+    external: true
+    # The network AI-TOS's own compose file creates (folder infrastructure/n8n -> "n8n_default").
+    name: ${AITOS_NETWORK:-n8n_default}
+
+volumes:
+  switchboard_data:
