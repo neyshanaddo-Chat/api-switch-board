@@ -152,3 +152,14 @@ def test_serves_the_app_and_nothing_outside_it(server):
     assert call(base + "/switchboard/api/status")[0] == 200
     s = json.loads(call(base + "/switchboard/api/status")[1])
     assert KEY not in json.dumps(s)
+
+
+def test_status_lists_projects_and_tags_every_job_with_one(ctx, store):
+    snap = snapshot(runner(ctx, store))
+    ids = [p["id"] for p in snap["projects"]]
+    assert ids == ["ai-tos"]
+    assert all(j["project"] in ids for j in snap["jobs"])
+    ai = snap["projects"][0]
+    assert ai["name"] == "AI-TOS"
+    assert ai["jobs"] == len(snap["jobs"])
+    assert ai["on"] == sum(1 for j in snap["jobs"] if j["on"])

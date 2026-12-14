@@ -22,7 +22,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .jobs import JOBS
+from .jobs import JOBS, PROJECTS
 from .scheduler import Runner, SwitchRefused, next_run
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
@@ -42,6 +42,7 @@ def snapshot(runner: Runner) -> dict[str, Any]:
         st = states.get(job.name, {})
         jobs.append({
             "name": job.name,
+            "project": job.project,
             "title": job.title,
             "about": job.about,
             "on": on,
@@ -60,6 +61,18 @@ def snapshot(runner: Runner) -> dict[str, Any]:
             "runs_today": st.get("runs_today", 0) if st.get("day") == now.date().isoformat() else 0,
             "failures_today": st.get("failures_today", 0) if st.get("day") == now.date().isoformat() else 0,
         })
+    projects = []
+    for project in PROJECTS:
+        mine = [j for j in jobs if j["project"] == project.id]
+        projects.append({
+            "id": project.id,
+            "name": project.name,
+            "about": project.about,
+            "jobs": len(mine),
+            "on": sum(1 for j in mine if j["on"]),
+            "failures_today": sum(j["failures_today"] for j in mine),
+            "last_failed": [j["title"] for j in mine if j["on"] and j["last_status"] == "failed"],
+        })
     return {
         "runner": "switchboard",
         "started_at": runner.started_at.isoformat(),
@@ -70,6 +83,7 @@ def snapshot(runner: Runner) -> dict[str, Any]:
         "openai": bool(runner.ctx.openai and runner.ctx.openai.configured),
         "triggers": runner.triggers,
         "drill": runner.ctx.drill,
+        "projects": projects,
         "jobs": jobs,
         "recent_failures": runner.store.recent_failures(20),
         "switch_log": runner.store.switch_log(20),

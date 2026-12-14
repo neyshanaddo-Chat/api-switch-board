@@ -65,6 +65,7 @@ class Job:
     quiet_failures: bool = False     # n8n "continue on error": record it, but don't alert
     built: bool = True
     needs: tuple[str, ...] = field(default_factory=tuple)
+    project: str = "ai-tos"          # which project's card it sits under in the app
 
 
 def _step(name: str, fn: Callable[[], Any]) -> Any:
@@ -306,3 +307,16 @@ JOBS: tuple[Job, ...] = (
 )
 
 BY_NAME = {job.name: job for job in JOBS}
+
+
+@dataclass(frozen=True)
+class Project:
+    id: str
+    name: str
+    about: str
+
+
+# The app opens on this list: you pick a project first, then see only its jobs.
+PROJECTS: tuple[Project, ...] = (
+    Project("ai-tos", "AI-TOS", "Paper (P) trading system: prices, checks, alerts, paper trades and its AI agents."),
+)
