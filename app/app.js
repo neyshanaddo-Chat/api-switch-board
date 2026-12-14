@@ -1,7 +1,7 @@
 // Switch Board app. Its own address: https://<tailnet host>:8444/ (served by AI-TOS's Caddy over Tailscale),
 // so it installs and opens as a separate app. Its PIN is kept on this device, like the AI-TOS app's.
 (() => {
-  const APP_VERSION = '4';
+  const APP_VERSION = '5';
   const LOCK_AFTER_MS = 5 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
   const ls = {
@@ -90,6 +90,11 @@
     if (isNaN(d)) return '';
     return d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Perth' });
   };
+  const fmtDay = (iso) => {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'Australia/Perth' });
+  };
   function jobCard(job) {
     const card = el('article', 'card job');
     const h = el('h3', null, job.title);
@@ -132,19 +137,31 @@
     card.appendChild(el('span', 'chev', '\u203A'));
     if (p.about) card.appendChild(el('p', 'pabout', p.about));
     const meta = el('span', 'pmeta');
-    if (p.jobs != null) meta.appendChild(el('span', p.on ? 'tag ok' : 'tag', p.on + ' of ' + p.jobs + ' jobs on'));
+    if (p.jobs) meta.appendChild(el('span', p.on ? 'tag ok' : 'tag', p.on + ' of ' + p.jobs + ' jobs on'));
+    else if (p.jobs === 0) meta.appendChild(el('span', 'tag', 'No jobs yet'));
     if (p.failures_today) meta.appendChild(el('span', 'tag warn', p.failures_today + ' failed today'));
+    if (p.private) meta.appendChild(el('span', 'tag', 'Private'));
+    if (p.pushed_at) meta.appendChild(el('span', null, 'Updated ' + fmtDay(p.pushed_at)));
     if (meta.childNodes.length) card.appendChild(meta);
     card.addEventListener('click', () => pick(p.id));
     return card;
   }
   function draw() {
-    $('projectsBanner').hidden = true;
+    const pb = $('projectsBanner');
+    pb.hidden = !status.repos_error;
+    if (status.repos_error) { pb.className = 'banner warn'; pb.textContent = "Couldn't load your GitHub repos right now (" + status.repos_error + '), so only projects with jobs are listed. It tries again in a few minutes.'; }
     fill($('projectList'), projects().map(projectCard), 'No projects yet.');
     if (project && !current()) { toProjects(); return; }
     $('projectName').textContent = current() ? current().name : '';
     $('jobsSub').textContent = 'Switch ' + (current() ? current().name : 'this project') + "'s jobs on or off. Paper (P) only: nothing here can trade real money (L).";
     const jobs = (status.jobs || []).filter((j) => projectOf(j) === project);
+    const cur = current();
+    const link = $('repoLink');
+    link.hidden = !(cur && cur.url && /^https:\/\/github\.com\//.test(cur.url));
+    if (!link.hidden) { link.href = cur.url; link.textContent = cur.url.replace('https://', '') + ' \u2197'; }
+    $('noJobs').hidden = jobs.length > 0;
+    if (!jobs.length) $('jobsSub').textContent = (cur ? cur.name : 'This project') + (cur && cur.about ? ': ' + cur.about : '');
+    $('jobLists').hidden = jobs.length === 0;
     const mine = new Set(jobs.map((j) => j.name));
     fill($('jobsOn'), jobs.filter((j) => j.switchable && j.on).map(jobCard), 'Nothing is switched on.');
     fill($('jobsOff'), jobs.filter((j) => j.switchable && !j.on).map(jobCard), 'Everything is on.');

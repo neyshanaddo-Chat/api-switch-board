@@ -37,6 +37,8 @@ class Settings:
     status_port: int = 8200
     timezone: str = "Australia/Perth"
     jobs_file: Path = ROOT / "jobs.json"
+    github_owner: str = "neyshanaddo-Chat"
+    github_token: str | None = field(default=None, repr=False)
 
 
 def _webhook(name: str) -> str | None:
@@ -67,6 +69,8 @@ def load_settings() -> Settings:
         status_host=os.environ.get("SWITCHBOARD_STATUS_HOST") or "0.0.0.0",
         status_port=int(os.environ.get("SWITCHBOARD_STATUS_PORT") or 8200),
         jobs_file=Path(os.environ.get("SWITCHBOARD_JOBS_FILE") or ROOT / "jobs.json"),
+        github_owner=(os.environ.get("GITHUB_OWNER") or "neyshanaddo-Chat").strip(),
+        github_token=(os.environ.get("GITHUB_TOKEN") or "").strip() or None,
     )
 
 

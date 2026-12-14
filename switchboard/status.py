@@ -61,18 +61,7 @@ def snapshot(runner: Runner) -> dict[str, Any]:
             "runs_today": st.get("runs_today", 0) if st.get("day") == now.date().isoformat() else 0,
             "failures_today": st.get("failures_today", 0) if st.get("day") == now.date().isoformat() else 0,
         })
-    projects = []
-    for project in PROJECTS:
-        mine = [j for j in jobs if j["project"] == project.id]
-        projects.append({
-            "id": project.id,
-            "name": project.name,
-            "about": project.about,
-            "jobs": len(mine),
-            "on": sum(1 for j in mine if j["on"]),
-            "failures_today": sum(j["failures_today"] for j in mine),
-            "last_failed": [j["title"] for j in mine if j["on"] and j["last_status"] == "failed"],
-        })
+    projects, repo_error = _projects(runner, jobs)
     return {
         "runner": "switchboard",
         "started_at": runner.started_at.isoformat(),
@@ -84,11 +73,45 @@ def snapshot(runner: Runner) -> dict[str, Any]:
         "triggers": runner.triggers,
         "drill": runner.ctx.drill,
         "projects": projects,
+        "repos_error": repo_error,
         "jobs": jobs,
         "recent_failures": runner.store.recent_failures(20),
         "switch_log": runner.store.switch_log(20),
         "can_switch": bool(app_key()),
     }
+
+
+def _projects(runner: Runner, jobs: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str | None]:
+    """Every GitHub repo is a project; projects with jobs here come first.
+
+    A project in PROJECTS matches its repo by name (AI-TOS <-> ai-tos). Repos with no jobs
+    still show, so you can pick any project; they just have nothing to switch yet."""
+    repo_list = getattr(runner, "repos", None)
+    repos, error = repo_list.current() if repo_list else ([], None)
+    by_id: dict[str, dict[str, Any]] = {}
+    for project in PROJECTS:
+        by_id[project.id] = {"id": project.id, "name": project.name, "about": project.about,
+                             "url": None, "private": None, "pushed_at": None}
+    for repo in repos:
+        pid = repo["name"].lower()
+        entry = by_id.setdefault(pid, {"id": pid, "name": repo["name"], "about": repo["about"]})
+        entry.update({"url": repo["url"], "private": repo["private"], "pushed_at": repo["pushed_at"]})
+        if not entry.get("about"):
+            entry["about"] = repo["about"]
+    out = []
+    for entry in by_id.values():
+        mine = [j for j in jobs if j["project"] == entry["id"]]
+        entry.update({
+            "jobs": len(mine),
+            "on": sum(1 for j in mine if j["on"]),
+            "failures_today": sum(j["failures_today"] for j in mine),
+            "last_failed": [j["title"] for j in mine if j["on"] and j["last_status"] == "failed"],
+        })
+        out.append(entry)
+    # Projects with jobs first, then the other repos, most recently worked on first.
+    with_jobs = sorted((p for p in out if p["jobs"]), key=lambda p: p["name"].lower())
+    without = sorted((p for p in out if not p["jobs"]), key=lambda p: p["pushed_at"] or "", reverse=True)
+    return with_jobs + without, error
 
 
 def app_key() -> str | None:
