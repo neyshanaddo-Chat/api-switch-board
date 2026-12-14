@@ -1,7 +1,7 @@
 // Switch Board app. Its own address: https://<tailnet host>:8444/ (served by AI-TOS's Caddy over Tailscale),
 // so it installs and opens as a separate app. Its PIN is kept on this device, like the AI-TOS app's.
 (() => {
-  const APP_VERSION = '3';
+  const APP_VERSION = '4';
   const LOCK_AFTER_MS = 5 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
   const ls = {
@@ -12,14 +12,35 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // ---------- Screens ----------
-  const SCREENS = ['jobs', 'activity', 'settings'];
+  // After every unlock you first pick a project; until then only the project list (and Settings) can show.
+  const SCREENS = ['projects', 'jobs', 'activity', 'settings'];
+  let status = null, timer = null;
+  const FALLBACK_PROJECTS = [{ id: 'ai-tos', name: 'AI-TOS', about: '' }];
+  let project = null;
+  const projects = () => (status && Array.isArray(status.projects) && status.projects.length) ? status.projects : FALLBACK_PROJECTS;
+  const projectOf = (job) => job.project || 'ai-tos';
+  const current = () => projects().find((p) => p.id === project) || null;
   function show() {
     let name = location.hash.slice(1);
-    if (!SCREENS.includes(name)) name = 'jobs';
+    if (!SCREENS.includes(name)) name = 'projects';
+    if (!project && (name === 'jobs' || name === 'activity')) name = 'projects';
     SCREENS.forEach((s) => $('screen-' + s).classList.toggle('active', s === name));
     document.querySelectorAll('.tab').forEach((a) => a.classList.toggle('active', a.dataset.screen === name));
+    document.body.classList.toggle('picking', name === 'projects');
+    document.body.classList.toggle('inproject', !!project);
+    $('projectName').textContent = current() ? current().name : '';
     window.scrollTo(0, 0);
   }
+  function pick(id) {
+    project = id;
+    if (status) draw();
+    if (location.hash === '#jobs') show(); else location.hash = '#jobs';
+  }
+  function toProjects() {
+    project = null;
+    if (location.hash === '#projects') show(); else location.hash = '#projects';
+  }
+  $('backBtn').addEventListener('click', toProjects);
   window.addEventListener('hashchange', show);
   show();
 
@@ -36,7 +57,6 @@
   window.addEventListener('storage', (e) => { if (e.key === 'theme') applyTheme(e.newValue === 'dark' ? 'dark' : 'light'); });
 
   // ---------- Talking to the server ----------
-  let status = null, timer = null;
   async function getStatus() {
     const res = await fetch('api/status', { cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -50,9 +70,11 @@
       draw();
     } catch (_) {
       setPill(false);
-      const b = $('jobsBanner');
-      b.hidden = false; b.className = 'banner bad';
-      b.textContent = "Can't reach Switch Board on your server. Check Tailscale is on, then tap Refresh now in Settings.";
+      ['jobsBanner', 'projectsBanner'].forEach((id) => {
+        const b = $(id);
+        b.hidden = false; b.className = 'banner bad';
+        b.textContent = "Can't reach Switch Board on your server. Check Tailscale is on, then tap Refresh now in Settings.";
+      });
     }
   }
   function setPill(ok) {
@@ -99,8 +121,31 @@
     box.replaceChildren(...items);
     if (!items.length) box.appendChild(el('p', 'empty', emptyText));
   }
+  function projectCard(p) {
+    const card = el('button', 'card project');
+    card.type = 'button';
+    card.setAttribute('aria-label', 'Open ' + p.name);
+    card.appendChild(el('span', 'pmark', p.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase()));
+    const h = el('h3', null, p.name);
+    if (p.last_failed && p.last_failed.length) h.appendChild(el('span', 'tag bad', 'Last run failed'));
+    card.appendChild(h);
+    card.appendChild(el('span', 'chev', '\u203A'));
+    if (p.about) card.appendChild(el('p', 'pabout', p.about));
+    const meta = el('span', 'pmeta');
+    if (p.jobs != null) meta.appendChild(el('span', p.on ? 'tag ok' : 'tag', p.on + ' of ' + p.jobs + ' jobs on'));
+    if (p.failures_today) meta.appendChild(el('span', 'tag warn', p.failures_today + ' failed today'));
+    if (meta.childNodes.length) card.appendChild(meta);
+    card.addEventListener('click', () => pick(p.id));
+    return card;
+  }
   function draw() {
-    const jobs = status.jobs || [];
+    $('projectsBanner').hidden = true;
+    fill($('projectList'), projects().map(projectCard), 'No projects yet.');
+    if (project && !current()) { toProjects(); return; }
+    $('projectName').textContent = current() ? current().name : '';
+    $('jobsSub').textContent = 'Switch ' + (current() ? current().name : 'this project') + "'s jobs on or off. Paper (P) only: nothing here can trade real money (L).";
+    const jobs = (status.jobs || []).filter((j) => projectOf(j) === project);
+    const mine = new Set(jobs.map((j) => j.name));
     fill($('jobsOn'), jobs.filter((j) => j.switchable && j.on).map(jobCard), 'Nothing is switched on.');
     fill($('jobsOff'), jobs.filter((j) => j.switchable && !j.on).map(jobCard), 'Everything is on.');
     fill($('jobsNot'), jobs.filter((j) => !j.switchable).map(jobCard), 'None.');
@@ -113,7 +158,7 @@
       b.textContent = "Discord isn't set up on the server, so jobs that post there can't be switched on.";
     } else b.hidden = true;
 
-    const log = (status.switch_log || []).map((c) => {
+    const log = (status.switch_log || []).filter((c) => mine.has(c.job)).map((c) => {
       const li = el('li');
       const job = jobs.find((j) => j.name === c.job);
       li.appendChild(el('span', null, (job ? job.title : c.job) + ' switched ' + (c.on ? 'ON' : 'OFF')));
@@ -121,7 +166,7 @@
       return li;
     });
     fill($('switchLog'), log, 'No switches changed in the app yet.');
-    const fails = (status.recent_failures || []).map((f) => {
+    const fails = (status.recent_failures || []).filter((f) => mine.has(f.job)).map((f) => {
       const li = el('li'); li.style.flexDirection = 'column'; li.style.gap = '2px';
       const job = jobs.find((j) => j.name === f.job);
       const top = el('div', 'row between');
@@ -216,9 +261,10 @@
     document.body.classList.add('locked');
     setMode(m || (stored() ? 'unlock' : 'set'));
   }
-  function unlock() {
+  function unlock(keepPlace) {
     document.body.classList.remove('locked');
     entry = ''; firstPin = '';
+    if (!keepPlace) toProjects();          // every sign-in starts at the project picker
     lastActive = Date.now();
     startPolling();
   }
@@ -345,7 +391,7 @@
       drawReset();
     }
   });
-  $('lockCancel').addEventListener('click', () => { if (stored()) unlock(); });
+  $('lockCancel').addEventListener('click', () => { if (stored()) unlock(true); });
   $('changePinBtn').addEventListener('click', () => lock('change'));
   $('lockNowBtn').addEventListener('click', () => lock('unlock'));
 
