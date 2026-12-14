@@ -58,6 +58,7 @@ class Runner:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self.repos = None          # set in __main__: the GitHub repos the app lists as projects
         self.started_at = self.now()
 
     def now(self) -> datetime:

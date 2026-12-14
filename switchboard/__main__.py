@@ -16,6 +16,7 @@ from .clients import AitosApi, CallFailed, Discord, Mailer, OpenAI
 from .config import ConfigError, load_extras, load_settings, load_switches
 from .jobs import BY_NAME, Context
 from .scheduler import Runner
+from .github import RepoList
 from .status import make_server, serve_in_background
 from .store import Store
 
@@ -125,6 +126,8 @@ def main(argv: list[str]) -> int:
         return 0 if ok else 1
 
     runner = Runner(ctx, store, switches, settings.timezone, triggers=triggers)
+    runner.repos = RepoList(settings.github_owner, settings.github_token)
+    runner.repos.current()          # first read from GitHub starts now, in the background
     server = make_server(runner, settings.status_host, settings.status_port)
     serve_in_background(server)
     signal.signal(signal.SIGTERM, lambda *_: runner.stop())
