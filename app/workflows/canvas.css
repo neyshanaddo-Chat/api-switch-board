@@ -1,0 +1,50 @@
+/* Workflow canvas. The canvas itself is always dark (black), whatever the app's light/dark choice. */
+.wf-stage { position: relative; height: min(62vh, 560px); border-radius: 16px; overflow: hidden; border: 1px solid #1F2633;
+  background-color: #05070B;
+  background-image: radial-gradient(circle at 1px 1px, rgba(148,163,184,.10) 1px, transparent 0);
+  background-size: 24px 24px; box-shadow: var(--elev); }
+.wf-stage.full { position: fixed; inset: 0; z-index: 45; height: auto; border-radius: 0; border: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+body.wf-fullscreen { overflow: hidden; }
+body.wf-fullscreen .tabs { display: none !important; }
+.wf-host, .wf-canvas { position: absolute; inset: 0; }
+.wf-svg { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.wf-svg:active { cursor: grabbing; }
+.wf-svg text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; pointer-events: none; }
+.wf-node { cursor: pointer; outline: none; }
+.wf-node .wf-sel { opacity: 0; }
+.wf-node.selected .wf-sel, .wf-node:focus-visible .wf-sel { opacity: 1; }
+.wf-node.dim, .wf-edge.dim, .wf-edge-label.dim { opacity: .38; }
+
+.wf-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; }
+.wf-tools button { min-width: 38px; height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid #2A3242; background: rgba(16,21,31,.88);
+  color: #E5E7EB; font-size: 14px; font-weight: 700; cursor: pointer; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.wf-tools button:active { background: #1E2633; }
+.wf-mode { position: absolute; top: 10px; left: 10px; z-index: 2; padding: 6px 10px; border-radius: 999px; background: rgba(16,21,31,.88);
+  border: 1px solid #2A3242; color: #94A3B8; font-size: 11px; font-weight: 800; letter-spacing: .08em; }
+
+/* Node panel: a sheet over the bottom of the canvas (also in full screen). */
+.wf-insp { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 3; max-height: 62%; overflow: auto;
+  background: #10151F; color: #E5E7EB; border: 1px solid #2A3242; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.wf-insp .muted, .wf-insp .label { color: #94A3B8; }
+.wf-insp .list li { border-color: #1F2633; }
+.wf-insp .hbtn { background: #1E2633; color: #E5E7EB; }
+.wf-insp .tag { background: #1E2633; color: #CBD5E1; }
+.wf-insp .tag.ok { background: #0F2A1B; color: #4ADE80; }
+.wf-insp .tag.bad { background: #2A1212; color: #F87171; }
+.wf-insp .tag.warn { background: #2A1A0C; color: #FB923C; }
+.wf-insp .banner.bad { background: #2A1212; border-color: #F87171; color: #F87171; }
+.wf-insp p { margin: 0; }
+.wf-insp-title { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+.wf-swatch { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.wf-details summary { cursor: pointer; font-weight: 700; font-size: 14px; padding: 4px 0; }
+.wf-pre { margin: 6px 0; padding: 10px; border-radius: 10px; background: #05070B; border: 1px solid #1F2633; color: #CBD5E1;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+
+.wf-pmark { font-size: 13px; }
+.wf-run { cursor: pointer; flex-wrap: wrap; border-radius: 10px; padding-left: 6px !important; padding-right: 6px !important; }
+.wf-run.active { background: var(--blue-tint); }
+.wf-run-main { display: inline-flex; gap: 8px; align-items: center; min-width: 0; flex-wrap: wrap; }
+.wf-run-err { flex-basis: 100%; color: var(--red-ink); }
+.wf-version { min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--color-text); font: inherit; padding: 0 8px; }

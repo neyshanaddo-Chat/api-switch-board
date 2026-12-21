@@ -1,7 +1,7 @@
 // Switch Board app. Its own address: https://<tailnet host>:8444/ (served by AI-TOS's Caddy over Tailscale),
 // so it installs and opens as a separate app. Its PIN is kept on this device, like the AI-TOS app's.
 (() => {
-  const APP_VERSION = '5';
+  const APP_VERSION = '6';
   const LOCK_AFTER_MS = 5 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
   const ls = {
@@ -13,7 +13,7 @@
 
   // ---------- Screens ----------
   // After every unlock you first pick a project; until then only the project list (and Settings) can show.
-  const SCREENS = ['projects', 'jobs', 'activity', 'settings'];
+  const SCREENS = ['projects', 'jobs', 'workflows', 'activity', 'settings'];
   let status = null, timer = null;
   const FALLBACK_PROJECTS = [{ id: 'ai-tos', name: 'AI-TOS', about: '' }];
   let project = null;
@@ -23,13 +23,14 @@
   function show() {
     let name = location.hash.slice(1);
     if (!SCREENS.includes(name)) name = 'projects';
-    if (!project && (name === 'jobs' || name === 'activity')) name = 'projects';
+    if (!project && (name === 'jobs' || name === 'workflows' || name === 'activity')) name = 'projects';
     SCREENS.forEach((s) => $('screen-' + s).classList.toggle('active', s === name));
     document.querySelectorAll('.tab').forEach((a) => a.classList.toggle('active', a.dataset.screen === name));
     document.body.classList.toggle('picking', name === 'projects');
     document.body.classList.toggle('inproject', !!project);
     $('projectName').textContent = current() ? current().name : '';
     window.scrollTo(0, 0);
+    if (!locked()) document.dispatchEvent(new CustomEvent('sb:screen', { detail: { name } }));
   }
   function pick(id) {
     project = id;
@@ -41,6 +42,9 @@
     if (location.hash === '#projects') show(); else location.hash = '#projects';
   }
   $('backBtn').addEventListener('click', toProjects);
+  // Shared with the workflow canvas modules (app/workflows/*.js), which load after this file.
+  window.SB = window.SB || {};
+  window.SB.app = { project: () => project, locked: () => locked() };
   window.addEventListener('hashchange', show);
   show();
 
@@ -90,6 +94,7 @@
     if (isNaN(d)) return '';
     return d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Perth' });
   };
+  window.SB.fmtTime = fmtTime;
   const fmtDay = (iso) => {
     const d = new Date(iso);
     if (isNaN(d)) return '';
@@ -275,6 +280,7 @@
   }
   function lock(m) {
     closeSheet();
+    document.dispatchEvent(new CustomEvent('sb:lock'));
     document.body.classList.add('locked');
     setMode(m || (stored() ? 'unlock' : 'set'));
   }
@@ -282,6 +288,7 @@
     document.body.classList.remove('locked');
     entry = ''; firstPin = '';
     if (!keepPlace) toProjects();          // every sign-in starts at the project picker
+    else show();
     lastActive = Date.now();
     startPolling();
   }
