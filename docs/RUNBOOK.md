@@ -161,3 +161,38 @@ sudo docker compose run --rm switchboard python -m switchboard once price_guard_
 Add `--asset ETH` or `--multiplier 3` to change the coin or how wrong the price is (default BTC at 0.3 times the real price). In Discord you should see **Drill passed** and the strategies it paused, then the auditor's report saying DRILL. If the guard misses it, the error catcher sends **Drill missed** instead.
 
 **G4. Resume the paused strategies** in AI-TOS with CP23 runbook step G3. They stay paused until you do.
+
+## W. Workflows (Milestone 1): move a job to the workflow engine, one at a time
+
+After deploying this version, the three built-in workflows (Health check, Approval alerts, Daily check-in) are stored, but **every job still runs as its classic job**. Nothing changes until you move a job. A job runs as its classic job or as its workflow, never both, and a scheduled time slot never runs twice.
+
+**W1. Look, and try one without touching anything outside** (dry run: no AI-TOS call, no Discord):
+
+```bash
+docker exec ai-tos-switchboard python -m switchboard workflow list
+docker exec ai-tos-switchboard python -m switchboard workflow run health-check --dry
+```
+
+Expect every node `COMPLETED` and `COMPLETED: dry run: nothing new`.
+
+**W2. Move Health check** (Discord is told; takes effect from its next 5-minute run):
+
+```bash
+docker exec ai-tos-switchboard python -m switchboard workflow use health_check workflow
+```
+
+**W3. Check after 15 minutes** (three runs, all COMPLETED):
+
+```bash
+docker exec ai-tos-switchboard python -m switchboard workflow executions health-check
+```
+
+Then, a day apart each: `approval_alerts`, then `daily_check_in` (its first workflow run is the next 20:00 Perth).
+
+**Undo for one job** (back to its classic job from its next run):
+
+```bash
+docker exec ai-tos-switchboard python -m switchboard workflow use health_check classic
+```
+
+If Switch Board restarts in the middle of a workflow run, that run is marked FAILED and the error catcher tells Discord; it is not re-run automatically.

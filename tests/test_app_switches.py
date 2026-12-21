@@ -88,7 +88,7 @@ def test_jobs_missing_their_setup_cannot_be_switched_on(ctx, store):
 def test_the_loop_picks_up_a_switch_without_a_restart(ctx, store):
     r = runner(ctx, store, on={"price_feed"})
     started = []
-    r.run_job = lambda job, reason=None: started.append(job.name)
+    r.run_job = lambda job, reason=None, slot=None: started.append(job.name)
     clock = [r._clock()]
     r._clock = lambda: clock[0]
     t = threading.Thread(target=r.loop, daemon=True)
