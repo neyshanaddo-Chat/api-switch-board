@@ -11,6 +11,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
+  <link rel="stylesheet" href="workflows/canvas.css">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -252,6 +253,39 @@
         </div>
       </section>
 
+      <section class="screen" id="screen-workflows">
+        <div id="wfList" class="screen active">
+          <h2 class="page-title">Workflows</h2>
+          <p class="page-sub">See each workflow as a diagram and what it did on its last runs. View only: changing a workflow comes later.</p>
+          <div class="banner" id="wfBanner" hidden></div>
+          <div id="wfCards" class="screen active" style="gap:12px"></div>
+        </div>
+        <div id="wfDetail" class="screen active" hidden>
+          <div class="row between">
+            <button type="button" class="hbtn" id="wfBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>Workflows</button>
+            <select class="wf-version" id="wfVersion" aria-label="Version" hidden></select>
+          </div>
+          <h2 class="page-title" id="wfName"></h2>
+          <p class="page-sub" id="wfAbout"></p>
+          <div class="row" id="wfTags"></div>
+          <div class="banner" id="wfDetailBanner" hidden></div>
+          <div class="banner" id="wfProblems" hidden></div>
+          <div class="wf-stage" id="wfStage">
+            <div class="wf-host" id="wfHost"></div>
+            <span class="wf-mode">VIEW</span>
+            <div class="wf-tools">
+              <button type="button" id="wfZoomOut" aria-label="Zoom out">&minus;</button>
+              <button type="button" id="wfZoomIn" aria-label="Zoom in">+</button>
+              <button type="button" id="wfFit">Fit</button>
+              <button type="button" id="wfFull">Full screen</button>
+            </div>
+            <div class="wf-insp" id="wfInsp" hidden></div>
+          </div>
+          <p class="muted small" id="wfRunNote" style="margin:-4px 2px 0"></p>
+          <section class="card"><h3 style="margin:0 0 6px;font-size:16px">Recent runs</h3><p class="muted small" style="margin:0 0 4px">Tap a run to see it on the diagram.</p><ul class="list" id="wfRuns"></ul></section>
+        </div>
+      </section>
+
       <section class="screen" id="screen-activity">
         <h2 class="page-title">Activity</h2>
         <section class="card"><h3 style="margin:0 0 6px;font-size:16px">Switch changes</h3><ul class="list" id="switchLog"></ul></section>
@@ -266,7 +300,13 @@
               <button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button>
             </div>
           </div>
-                  </section>
+          <div class="row between" style="margin-top:12px"><span style="font-weight:600">Workflow direction</span>
+            <div class="segmented" role="group" aria-label="Workflow direction">
+              <button type="button" data-rotation="0">0&deg;</button><button type="button" data-rotation="90">90&deg;</button><button type="button" data-rotation="180">180&deg;</button><button type="button" data-rotation="270">270&deg;</button>
+            </div>
+          </div>
+          <p class="muted small" style="margin:8px 0 0">Turns the workflow diagrams on this device: 0&deg; flows down, 90&deg; to the right. It only changes the picture, never the order things run in.</p>
+        </section>
         <section class="card">
           <div style="font-weight:600;margin-bottom:6px">PIN</div>
           <p class="muted small" style="margin:0 0 10px">Your 4-digit PIN for Switch Board on this device. Forgot it? Use Forgot PIN on the lock screen (AI-TOS emails you a code). Locks after 5 minutes away.</p>
@@ -287,6 +327,7 @@
 
     <nav class="tabs" aria-label="Pages">
       <a class="tab" href="#jobs" data-screen="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="7" r="2"/><circle cx="19" cy="7" r="2"/><circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/><path d="M7 7c5 0 5 10 10 10M7 17c5 0 5-10 10-10"/></svg>Jobs</a>
+      <a class="tab" href="#workflows" data-screen="workflows"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="9" width="6" height="6" rx="1.5"/><rect x="3" y="15" width="6" height="6" rx="1.5"/><path d="M9 6c4 0 2 6 6 6M9 18c4 0 2-6 6-6"/></svg>Workflows</a>
       <a class="tab" href="#activity" data-screen="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Activity</a>
       <a class="tab" href="#settings" data-screen="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
     </nav>
@@ -302,5 +343,9 @@
   </div>
 
   <script src="app.js"></script>
+  <script src="workflows/graph.js"></script>
+  <script src="workflows/canvas.js"></script>
+  <script src="workflows/inspector.js"></script>
+  <script src="workflows/screen.js"></script>
 </body>
 </html>

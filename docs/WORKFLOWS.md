@@ -62,3 +62,12 @@ One JSON definition per workflow version is the single source for both the engin
 | `/api/node-types` | The catalogue above |
 
 Execution statuses: `QUEUED`, `RUNNING`, `WAITING`, `COMPLETED`, `FAILED`, `CANCELLED`. While a run is going, `current_node` names the node it is on. Stored inputs and outputs have secrets masked and are cut at 4,000 characters. Executions are kept 30 days.
+
+## The app's canvas (View Mode, app version 6)
+
+Inside a project, the **Workflows** tab lists the project's workflows and opens one as a diagram. Files: `app/workflows/graph.js` (layout and rotation, no drawing), `canvas.js` (SVG, zoom, pan, pinch, full screen), `inspector.js` (node panel), `screen.js` (list, detail, recent runs), `canvas.css`. They share one `window.SB` object, so no file declares globals that another can clash with.
+
+- Positions are grid cells; the canvas snaps them to a 24-unit grid. Rotation is a per-device setting (Settings, Workflow direction, 0/90/180/270) and only turns the picture.
+- Colours: triggers cyan, API and system blue, AI purple, Python services green, approval orange, errors red, proposals pink. `#39FF14` is kept for real money (L) and never used. A connection takes its source node's colour; nodes not built yet have a dashed outline.
+- Colours on a run come from `node_status` (latest run) or from `/api/executions/{id}` when a run is picked. Nodes a run never reached are greyed.
+- View only: the app has no save, run or switch route for workflows. Edit Mode needs a validated save route on the server first.

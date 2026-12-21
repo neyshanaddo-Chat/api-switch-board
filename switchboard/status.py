@@ -31,7 +31,8 @@ APP_DIR = Path(__file__).resolve().parent.parent / "app"
 APP_PREFIX = "/switchboard"
 MIN_APP_KEY = 32
 TYPES = {".webmanifest": "application/manifest+json", ".js": "text/javascript", ".json": "application/json",
-         ".html": "text/html; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
+         ".html": "text/html; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml",
+         ".css": "text/css; charset=utf-8"}
 
 
 def snapshot(runner: Runner) -> dict[str, Any]:
