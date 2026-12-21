@@ -4,6 +4,12 @@
     python -m switchboard check           check the AI-TOS API key and say which Discord/email is set up (sends nothing)
     python -m switchboard check --discord also send one test message to each Discord webhook
     python -m switchboard once JOB        run one job now, even if it's switched off (for testing)
+    python -m switchboard workflow list                  workflows, versions and which runner each job uses
+    python -m switchboard workflow show ID               one workflow's definition (JSON)
+    python -m switchboard workflow run ID [--dry]        run a workflow now (--dry calls nothing outside)
+    python -m switchboard workflow use JOB workflow|classic
+                                                         move a job to its workflow, or back (never both)
+    python -m switchboard workflow executions [ID]       recent executions
 """
 
 from __future__ import annotations
@@ -14,11 +20,13 @@ import sys
 
 from .clients import AitosApi, CallFailed, Discord, Mailer, OpenAI
 from .config import ConfigError, load_extras, load_settings, load_switches
-from .jobs import BY_NAME, Context
+from .jobs import BY_NAME, Context, error_catcher
 from .scheduler import Runner
 from .github import RepoList
 from .status import make_server, serve_in_background
 from .store import Store
+from .workflows.runner import RunnerRefused, Workflows
+from .workflows.store import WorkflowStore
 
 
 class _InlineTimer:
@@ -42,6 +50,69 @@ def build(settings) -> tuple[Context, Store]:
         openai=OpenAI(settings.openai_key),
     )
     return ctx, Store(settings.data_dir / "switchboard.db")
+
+
+def build_workflows(ctx: Context, settings) -> Workflows:
+    wf = Workflows(ctx, WorkflowStore(settings.data_dir / "workflows.db"))
+    added = wf.seed()
+    if added:
+        logging.info("Workflow definitions stored: %s", ", ".join(added))
+    return wf
+
+
+def workflow_command(ctx: Context, wf: Workflows, argv: list[str]) -> int:
+    import json
+    sub = argv[1] if len(argv) > 1 else ""
+    if sub == "list":
+        runners = wf.store.runners()
+        for w in wf.store.list():
+            jobs = [j for j, r in runners.items() if r["workflow_id"] == w["id"]]
+            print(f"{w['id']}  v{w['latest_version']}  {w['name']}  (project {w['project_id']})"
+                  + (f"  runs job: {', '.join(jobs)}" if jobs else ""))
+        for job in sorted(BY_NAME):
+            if wf.workflow_for(job):
+                print(f"job {job}: runs as {wf.mode(job)}")
+        return 0
+    if sub == "show" and len(argv) > 2:
+        defn = wf.store.get(argv[2])
+        print(json.dumps(defn, indent=2) if defn else f"No workflow {argv[2]}")
+        return 0 if defn else 1
+    if sub == "run" and len(argv) > 2:
+        defn = wf.store.get(argv[2])
+        if not defn:
+            print(f"No workflow {argv[2]}")
+            return 1
+        ex = wf.engine.run(defn, "manual (command line)", dry="--dry" in argv)
+        for n in ex.get("nodes", []):
+            print(f"  {n['node_id']:<12} {n['status']:<10} {n['duration_ms']} ms" + (f"  {n['error']}" if n["error"] else ""))
+        print(f"{ex['status']}: {(ex.get('result') or {}).get('summary') or ex.get('error')} (execution {ex['id']})")
+        return 0 if ex["status"] == "COMPLETED" else 1
+    if sub == "use" and len(argv) > 3:
+        job, mode = argv[2], argv[3]
+        if job not in BY_NAME:
+            print(f"No job {job}")
+            return 2
+        try:
+            wf.use(job, mode, "command line")
+        except RunnerRefused as exc:
+            print(f"Not changed: {exc}")
+            return 1
+        text = (f"**Switch Board: {BY_NAME[job].title} now runs as its workflow** ({wf.workflow_for(job)})."
+                if mode == "workflow" else f"**Switch Board: {BY_NAME[job].title} now runs as its classic job.**")
+        try:
+            ctx.discord.send(text)
+        except CallFailed as exc:
+            print(f"(Couldn't tell Discord: {exc})")
+        print(f"{job}: runs as {mode} from its next run")
+        return 0
+    if sub == "executions":
+        for e in wf.store.executions(argv[2] if len(argv) > 2 else None, limit=20):
+            print(f"{e['queued_at']}  {e['workflow_id']} v{e['version']}  {e['status']:<9} {e['duration_ms']} ms  "
+                  + ((e.get("result") or {}).get("summary") if isinstance(e.get("result"), dict) else "")
+                  + (f"{e['error_node']}: {e['error']}" if e["error"] else ""))
+        return 0
+    print(__doc__)
+    return 2
 
 
 def check(ctx: Context, send_discord: bool) -> int:
@@ -108,9 +179,13 @@ def main(argv: list[str]) -> int:
 
     if argv[:1] == ["check"]:
         return check(ctx, "--discord" in argv)
+    workflows = build_workflows(ctx, settings)
+    if argv[:1] == ["workflow"]:
+        return workflow_command(ctx, workflows, argv)
     if argv[:1] == ["once"]:
         # One job by hand: a triggered auditor runs straight after it, in this same command.
         runner = Runner(ctx, store, switches, settings.timezone, triggers=triggers, timer=_InlineTimer)
+        runner.workflows = workflows
         if len(argv) < 2 or argv[1] not in BY_NAME or BY_NAME[argv[1]].run is None:
             print("Usage: python -m switchboard once " + "|".join(n for n, j in BY_NAME.items() if j.run))
             return 2
@@ -126,6 +201,11 @@ def main(argv: list[str]) -> int:
         return 0 if ok else 1
 
     runner = Runner(ctx, store, switches, settings.timezone, triggers=triggers)
+    runner.workflows = workflows
+    # Only the long-running server recovers: a one-off command must not touch the live runner's executions.
+    for ex in workflows.store.recover_interrupted():
+        error_catcher(ctx, f"workflow {ex['workflow_id']}", ex.get("current_node") or "restart",
+                      "Interrupted by a Switch Board restart; not re-run automatically.", ex["id"])
     runner.repos = RepoList(settings.github_owner, settings.github_token)
     runner.repos.current()          # first read from GitHub starts now, in the background
     server = make_server(runner, settings.status_host, settings.status_port)

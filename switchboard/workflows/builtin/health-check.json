@@ -1,0 +1,120 @@
+{
+  "id": "health-check",
+  "name": "Health check",
+  "description": "AI-TOS checks itself; new problems go to Discord (a lasting problem repeats once per 6 hours).",
+  "project_id": "ai-tos",
+  "version": 1,
+  "replaces_job": "health_check",
+  "trigger": {
+    "type": "trigger.schedule",
+    "every_minutes": 5
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "trigger.schedule",
+      "name": "Every 5 minutes",
+      "config": {
+        "every_minutes": 5
+      }
+    },
+    {
+      "id": "aitos",
+      "type": "api.aitos",
+      "name": "AI-TOS checks itself",
+      "config": {
+        "action": "checks.health",
+        "retry": {
+          "tries": 2,
+          "backoff_s": 5
+        },
+        "dry_output": {
+          "new_alerts": [
+            {
+              "text": "(dry run) example alert from checks.health"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "any_new",
+      "type": "flow.condition",
+      "name": "Anything new?",
+      "config": {
+        "if": {
+          "path": "aitos.new_alerts",
+          "op": "not_empty"
+        }
+      }
+    },
+    {
+      "id": "discord",
+      "type": "notify.discord",
+      "name": "Tell Discord",
+      "config": {
+        "each": "aitos.new_alerts",
+        "text": "{{item.text}}"
+      }
+    },
+    {
+      "id": "done",
+      "type": "flow.end",
+      "name": "Done"
+    }
+  ],
+  "connections": [
+    {
+      "from": "start",
+      "to": "aitos"
+    },
+    {
+      "from": "aitos",
+      "to": "any_new"
+    },
+    {
+      "from": "any_new",
+      "outcome": "true",
+      "to": "discord"
+    },
+    {
+      "from": "any_new",
+      "outcome": "false",
+      "to": "done"
+    },
+    {
+      "from": "discord",
+      "to": "done"
+    }
+  ],
+  "settings": {
+    "max_concurrent": 1,
+    "timeout_s": 180,
+    "on_error": "error_catcher"
+  },
+  "layout": {
+    "orientation": 0,
+    "positions": {
+      "start": [
+        0,
+        0
+      ],
+      "aitos": [
+        0,
+        1
+      ],
+      "any_new": [
+        0,
+        2
+      ],
+      "discord": [
+        -1,
+        3
+      ],
+      "done": [
+        0,
+        4
+      ]
+    }
+  }
+}

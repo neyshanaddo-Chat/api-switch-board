@@ -59,6 +59,7 @@ class Runner:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self.repos = None          # set in __main__: the GitHub repos the app lists as projects
+        self.workflows = None      # set in __main__: jobs moved to the workflow engine run there instead
         self.started_at = self.now()
 
     def now(self) -> datetime:
@@ -135,7 +136,7 @@ class Runner:
         except CallFailed as exc:
             log.warning("Couldn't record the switch in AI-TOS: %s", exc)
 
-    def run_job(self, job: Job, reason: str | None = None) -> bool:
+    def run_job(self, job: Job, reason: str | None = None, slot: datetime | None = None) -> bool:
         """Run one job now. Returns True if it succeeded. Never raises."""
         with self._lock:
             if job.name in self._running:
@@ -145,7 +146,12 @@ class Runner:
         day = self.now().date().isoformat()
         run_id = uuid.uuid4().hex
         try:
-            summary = job.run(self.ctx, reason=reason) if reason else job.run(self.ctx)
+            if self.workflows is not None and self.workflows.mode(job.name) == "workflow":
+                summary = self._run_as_workflow(job, reason, slot)
+                if summary is None:
+                    return True      # this time slot already ran (restart or repeat): nothing to do
+            else:
+                summary = job.run(self.ctx, reason=reason) if reason else job.run(self.ctx)
             self.store.record(job.name, True, summary, day)
             return True
         except JobFailed as exc:
@@ -158,6 +164,16 @@ class Runner:
         finally:
             with self._lock:
                 self._running.discard(job.name)
+
+    def _run_as_workflow(self, job: Job, reason: str | None, slot: datetime | None) -> str | None:
+        ex = self.workflows.run_job(job.name, slot, reason)
+        if ex["status"] == "DUPLICATE":
+            log.info("%s: slot %s already ran, skipped", job.name, slot)
+            return None
+        if ex["status"] != "COMPLETED":
+            node = ex.get("error_node") or "workflow"
+            raise JobFailed(f"workflow node {node}", (ex.get("error") or "failed") + f" (execution {ex['id']})")
+        return (ex.get("result") or {}).get("summary") or "done"
 
     def _failed(self, job: Job, run_id: str, step: str, message: str, day: str) -> None:
         self.store.record(job.name, False, f"{step}: {message}", day)
@@ -194,7 +210,7 @@ class Runner:
             for name, when in list(due.items()):
                 if when <= now:
                     job = BY_NAME[name]
-                    threading.Thread(target=self.run_job, args=(job,), name=name, daemon=True).start()
+                    threading.Thread(target=self.run_job, args=(job,), kwargs={"slot": when}, name=name, daemon=True).start()
                     due[name] = next_run(job.schedule, now)
             wait = min((w - self.now()).total_seconds() for w in due.values()) if due else 60
             self._wake.wait(max(0.2, min(wait, 30)))

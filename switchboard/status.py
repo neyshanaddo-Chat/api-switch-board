@@ -22,7 +22,9 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .jobs import JOBS, PROJECTS
+from .jobs import BY_NAME, JOBS, PROJECTS
+from .workflows.model import node_catalog, validate
+from .workflows.store import STATUSES
 from .scheduler import Runner, SwitchRefused, next_run
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
@@ -50,6 +52,8 @@ def snapshot(runner: Runner) -> dict[str, Any]:
             "switchable": runner.switchable(job.name) is None,
             "why_not": runner.switchable(job.name),
             "set_in": "app" if job.name in overrides else "jobs.json",
+            "runner": runner.workflows.mode(job.name) if runner.workflows else "classic",
+            "workflow_id": runner.workflows.workflow_for(job.name) if runner.workflows else None,
             "schedule": job.schedule.describe() if job.schedule else (
                 "When another job fails" if job.name == "error_catcher" else "Run by hand"),
             "next_run": next_run(job.schedule, now).isoformat() if on and job.schedule and job.run else None,
@@ -114,6 +118,55 @@ def _projects(runner: Runner, jobs: list[dict[str, Any]]) -> tuple[list[dict[str
     return with_jobs + without, error
 
 
+def workflow_read(runner: Runner, route: str, query: str) -> tuple[int, Any] | None:
+    """Read-only workflow routes for the app's canvas. None = not a workflow route."""
+    from urllib.parse import parse_qs
+    wf = runner.workflows
+    parts = [p for p in route.split("/") if p]
+    q = {k: v[0] for k, v in parse_qs(query).items()}
+    if parts == ["node-types"]:
+        return 200, {"node_types": node_catalog()}
+    if not parts or parts[0] not in ("workflows", "executions"):
+        return None
+    if wf is None:
+        return 503, {"error": "Workflows aren't running on this server."}
+    store = wf.store
+    if parts == ["workflows"]:
+        runners = store.runners()
+        items = []
+        for w in store.list(q.get("project")):
+            last = store.executions(w["id"], limit=1)
+            items.append(w | {"jobs": [j for j, r in runners.items() if r["workflow_id"] == w["id"] and r["mode"] == "workflow"],
+                              "replaces_job": next((j for j in BY_NAME if wf.workflow_for(j) == w["id"]), None),
+                              "last_execution": last[0] if last else None})
+        return 200, {"workflows": items}
+    if len(parts) == 2 and parts[0] == "workflows":
+        version = q.get("version")
+        defn = store.get(parts[1], int(version) if version and version.isdigit() else None)
+        if defn is None:
+            return 404, {"error": "No such workflow."}
+        last = store.executions(parts[1], limit=1)
+        detail = store.execution(last[0]["id"]) if last else None
+        node_status = {}
+        for n in (detail or {}).get("nodes", []):
+            node_status[n["node_id"]] = {"status": n["status"], "duration_ms": n["duration_ms"],
+                                         "finished_at": n["finished_at"], "error": n["error"]}
+        job = defn.get("replaces_job")
+        return 200, {"definition": defn, "versions": store.versions(parts[1]),
+                     "runs_job": job if job and wf.mode(job) == "workflow" else None,
+                     "last_execution": {k: v for k, v in (detail or {}).items() if k != "nodes"} or None,
+                     "node_status": node_status, "problems": validate(defn, for_activation=True)}
+    if parts == ["executions"]:
+        status = q.get("status")
+        limit = q.get("limit", "50")
+        return 200, {"executions": store.executions(q.get("workflow"), status if status in STATUSES else None,
+                                                    int(limit) if limit.isdigit() else 50)}
+    if len(parts) == 2 and parts[0] == "executions":
+        ex = store.execution(parts[1])
+        return (200, ex) if ex else (404, {"error": "No such execution."})
+    return 404, {"error": "Not found"}
+
+
 def app_key() -> str | None:
     key = (os.environ.get("SWITCHBOARD_APP_KEY") or "").strip()
     return key if len(key) >= MIN_APP_KEY else None
@@ -160,6 +213,10 @@ def make_server(runner: Runner, host: str, port: int, app_dir: Path = APP_DIR) -
                 return self._send(200, {"ok": True})
             if path in ("/v1/status", APP_PREFIX + "/api/status"):
                 return self._send(200, snapshot(runner))
+            if path.startswith(APP_PREFIX + "/api/") and path != APP_PREFIX + "/api/switches":
+                found = workflow_read(runner, path[len(APP_PREFIX) + 5:], self.path.split("?", 1)[1] if "?" in self.path else "")
+                if found is not None:
+                    return self._send(*found)
             if path == APP_PREFIX and not raw.endswith("/"):
                 self.send_response(308)
                 self.send_header("Location", APP_PREFIX + "/")
