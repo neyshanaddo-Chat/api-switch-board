@@ -178,6 +178,10 @@ class Runner:
     def _failed(self, job: Job, run_id: str, step: str, message: str, day: str) -> None:
         self.store.record(job.name, False, f"{step}: {message}", day)
         alerted = False
+        if job.realert_after_minutes and self._alerted_recently(job, step):
+            self.store.record_failure(run_id, job.name, step, message, False)
+            log.error("%s failed at %s (alerted recently, not again): %s", job.name, step, message)
+            return
         if not job.quiet_failures and self.switches.get("error_catcher", True):
             problems = error_catcher(self.ctx, job.title, step, message, run_id)
             alerted = len(problems) < 2
@@ -185,6 +189,17 @@ class Runner:
                 log.error("Error catcher couldn't deliver: %s", p)
         self.store.record_failure(run_id, job.name, step, message, alerted)
         log.error("%s failed at %s: %s", job.name, step, message)
+
+    def _alerted_recently(self, job: Job, step: str) -> bool:
+        """A failure of this job at this step was alerted within its realert window (it keeps failing)."""
+        cutoff = datetime.now(ZoneInfo("UTC")) - timedelta(minutes=job.realert_after_minutes or 0)
+        ok_at = (self.store.states().get(job.name) or {}).get("last_success_at")
+        for f in self.store.recent_failures(200):
+            if f["job"] == job.name and f["step"] == step[:200] and f["alerted"]:
+                at = datetime.fromisoformat(f["at"])
+                # a success since then starts a new failure: that one is alerted straight away
+                return at >= cutoff and not (ok_at and datetime.fromisoformat(ok_at) >= at)
+        return False
 
     def plan(self) -> dict[str, datetime]:
         now = self.now()

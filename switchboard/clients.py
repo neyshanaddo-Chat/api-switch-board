@@ -40,7 +40,7 @@ class AitosApi:
         self._sleep = sleep
 
     def call(self, method: str, path: str, body: dict | None = None, timeout: float = 20,
-             tries: int = 1, wait: float = 5) -> dict[str, Any]:
+             tries: int = 1, wait: float = 5, headers: dict[str, str] | None = None) -> dict[str, Any]:
         """One API call. tries=2, wait=5 matches the n8n steps that had "retry on fail"."""
         data = json.dumps(body if body is not None else {}).encode() if method == "POST" else None
         last = "no attempt"
@@ -49,6 +49,8 @@ class AitosApi:
             req.add_header("Authorization", f"Bearer {self._token}")
             if data is not None:
                 req.add_header("Content-Type", "application/json")
+            for name, value in (headers or {}).items():
+                req.add_header(name, value)
             try:
                 with self._open(req, timeout=timeout) as res:
                     raw = res.read()

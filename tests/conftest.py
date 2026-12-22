@@ -19,6 +19,7 @@ class Fake:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, dict | None, str | None]] = []
         self.replies: dict[tuple[str, str], tuple[int, dict]] = {}
+        self.headers: list[dict[str, str]] = []   # every request's headers, in order (same order as calls)
         self.server = None
 
     @property
@@ -38,6 +39,7 @@ def _serve(fake: Fake) -> Fake:
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length)) if length else None
             fake.calls.append((method, self.path, body, self.headers.get("Authorization")))
+            fake.headers.append(dict(self.headers))
             status, payload = fake.replies.get((method, self.path.split("?")[0]), (200, {}))
             raw = json.dumps(payload).encode()
             self.send_response(status)
