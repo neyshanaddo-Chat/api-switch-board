@@ -66,6 +66,9 @@ class Job:
     built: bool = True
     needs: tuple[str, ...] = field(default_factory=tuple)
     project: str = "ai-tos"          # which project's card it sits under in the app
+    # A failure that keeps happening alerts again only after this many minutes (None: every failure alerts).
+    # Every failure is still recorded as a failed run.
+    realert_after_minutes: int | None = None
 
 
 def _step(name: str, fn: Callable[[], Any]) -> Any:
@@ -205,16 +208,26 @@ def _money(n: Any) -> str:
     return ("+" if n >= 0 else "-") + f"A${abs(n):.2f}"
 
 
+WATCH_CALLER = {"X-AITOS-Caller": "switchboard:paper_trading"}
+
+
 def paper_trading(ctx: Context) -> str:
-    """Watcher then runner (P only). Discord only when a whole strategy reaches its goal."""
+    """Watcher, then runner (P only). Discord only when a whole strategy reaches its goal.
+
+    Switch Board only orchestrates: AI-TOS decides every entry, exit and amount. If the watcher call fails
+    (after one retry 5 seconds later) the job fails visibly, with the HTTP status and error, and the runner is
+    NOT called that minute: no new paper trade opens while open trades' stops and targets can't be checked.
+    If the watcher completed but some trade checks failed (status PARTIAL), the runner still runs and the job
+    is then reported as failed with those details."""
     try:
-        watched = ctx.api.post("/v1/paper/watch", timeout=30)
-    except CallFailed:
-        watched = {}          # n8n: continue on error; next minute tries again
+        watched = ctx.api.post("/v1/paper/watch", timeout=30, tries=2, wait=5, headers=WATCH_CALLER)
+    except CallFailed as exc:
+        raise JobFailed("POST /v1/paper/watch",
+                        f"{exc}. The runner was not called, so no new paper trade (P) opened this minute.") from None
     try:
         ctx.api.post("/v1/paper/run", timeout=30)
-    except CallFailed:
-        pass
+    except CallFailed as exc:
+        raise JobFailed("POST /v1/paper/run", str(exc)) from None
     lines = [
         f"Paper trading (P): {m.get('strategy')} has reached its goal of {m.get('strategy_target')} trades. "
         f"{m.get('strategy_wins')} of {m.get('strategy_closed')} won, net {_money(m.get('strategy_net_aud', 0))} "
@@ -226,7 +239,18 @@ def paper_trading(ctx: Context) -> str:
             ctx.discord.send("\n".join(lines))
         except CallFailed:
             pass
-    return f"{len(lines)} milestone(s)" if lines else "checked"
+    summary = watched.get("summary") if isinstance(watched.get("summary"), dict) else {}
+    status = watched.get("status") or "OK"
+    if status == "PARTIAL":
+        bad = [f"{f.get('asset')} {str(f.get('trade', ''))[:8]}: {f.get('error_type')}: {f.get('error')}"
+               for f in (watched.get("failed") or []) if isinstance(f, dict)]
+        bad += [f"{e.get('step')}: {e.get('error_type')}: {e.get('error')}"
+                for e in (watched.get("errors") or []) if isinstance(e, dict)]
+        raise JobFailed("POST /v1/paper/watch (partial)",
+                        f"{summary.get('failed', len(bad))} trade check(s) failed: " + "; ".join(bad)[:1500])
+    done = (f"watched {summary.get('open_found', '?')} open, closed {summary.get('closed', 0)}"
+            if summary else "checked")
+    return done + (f", {len(lines)} milestone(s)" if lines else "")
 
 
 def pin_reset_email(ctx: Context) -> str:
@@ -292,7 +316,9 @@ JOBS: tuple[Job, ...] = (
     Job("error_catcher", "Error catcher", None, None,
         "Tells Discord, then the app, whenever another job fails."),
     Job("paper_trading", "Paper trading (P)", Schedule(every_minutes=1), paper_trading,
-        "Watcher closes paper trades at stop or target, runner opens new ones. Discord only when a strategy reaches its goal."),
+        "Watcher closes paper trades at stop or target, runner opens new ones. Discord only when a strategy reaches its goal. "
+        "A failed watcher call fails the job (and skips the runner); a lasting failure alerts again every 30 minutes.",
+        realert_after_minutes=30),
     Job("pin_reset_email", "PIN reset email", Schedule(every_minutes=1), pin_reset_email,
         "Emails your Forgot PIN code.", needs=("email",)),
     Job("agent_traffic", "Agent traffic", Schedule(every_minutes=1), agent_traffic,

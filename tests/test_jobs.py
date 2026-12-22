@@ -124,6 +124,81 @@ def test_paper_trading_only_posts_whole_strategy_milestones(ctx, store, api, dis
                              "net +A$4.50 after costs. It is ready for your validation review in the app."]
 
 
+def test_paper_trading_watcher_failure_is_visible_and_skips_the_runner(ctx, store, api, discord):
+    api.replies[("POST", "/v1/paper/watch")] = (500, {"error": "InternalError: database down"})
+    assert not runner(ctx, store).run_job(BY_NAME["paper_trading"])
+    assert api.paths().count("POST /v1/paper/watch") == 2          # one retry for a passing problem
+    assert "POST /v1/paper/run" not in api.paths()                   # no new entries while exits can't be checked
+    state = store.states()["paper_trading"]
+    assert state["last_status"] == "failed" and "HTTP 500" in state["last_summary"]
+    assert "database down" in state["last_summary"] and state["last_failure_at"]
+    (f,) = store.recent_failures()
+    assert f["step"] == "POST /v1/paper/watch" and f["alerted"] is True
+    assert "HTTP 500" in sent(discord)[0] and "runner was not called" in sent(discord)[0]
+
+
+def test_paper_trading_watcher_retry_recovers(ctx, store, api, discord, monkeypatch):
+    from switchboard import clients
+    real = clients.AitosApi.call
+    seen = {"n": 0}
+
+    def flaky(self, method, path, *a, **kw):
+        if path == "/v1/paper/watch":
+            seen["n"] += 1
+            if seen["n"] == 1:
+                kw = {**kw, "tries": 1}
+                api.replies[("POST", "/v1/paper/watch")] = (503, {"error": "busy"})
+                try:
+                    return real(self, method, path, *a, **kw)
+                except clients.CallFailed:
+                    api.replies[("POST", "/v1/paper/watch")] = (200, {"status": "OK", "summary": {"open_found": 1, "closed": 0}})
+                    return real(self, method, path, *a, **kw)
+        return real(self, method, path, *a, **kw)
+
+    monkeypatch.setattr(clients.AitosApi, "call", flaky)
+    assert runner(ctx, store).run_job(BY_NAME["paper_trading"])
+    assert store.states()["paper_trading"]["last_summary"] == "watched 1 open, closed 0"
+
+
+def test_paper_trading_names_itself_to_the_watcher(ctx, store, api, discord):
+    api.replies[("POST", "/v1/paper/watch")] = (200, {"status": "OK"})
+    assert runner(ctx, store).run_job(BY_NAME["paper_trading"])
+    i = api.paths().index("POST /v1/paper/watch")
+    sent_headers = {k.lower(): v for k, v in api.headers[i].items()}
+    assert sent_headers.get("x-aitos-caller") == "switchboard:paper_trading"
+
+
+def test_paper_trading_partial_watch_still_runs_the_runner_but_fails_visibly(ctx, store, api, discord):
+    api.replies[("POST", "/v1/paper/watch")] = (200, {"status": "PARTIAL", "summary": {"failed": 1},
+        "failed": [{"trade": "8da57c6e-0000", "asset": "ETH", "error_type": "ValueError", "error": "bad row"}]})
+    assert not runner(ctx, store).run_job(BY_NAME["paper_trading"])
+    assert "POST /v1/paper/run" in api.paths()
+    s = store.states()["paper_trading"]["last_summary"]
+    assert "1 trade check(s) failed" in s and "ETH 8da57c6e: ValueError: bad row" in s
+
+
+def test_a_lasting_watcher_failure_alerts_once_per_30_minutes(ctx, store, api, discord):
+    api.replies[("POST", "/v1/paper/watch")] = (500, {"error": "down"})
+    r = runner(ctx, store)
+    for _ in range(3):
+        assert not r.run_job(BY_NAME["paper_trading"])
+    assert len([m for m in sent(discord) if "Paper trading" in m]) == 1     # every failure kept, one alert
+    assert [f["alerted"] for f in store.recent_failures()] == [False, False, True]
+    api.replies[("POST", "/v1/paper/watch")] = (200, {"status": "OK"})
+    assert r.run_job(BY_NAME["paper_trading"])                              # recovered
+    import time; time.sleep(1.1)   # store times are to the second
+    api.replies[("POST", "/v1/paper/watch")] = (500, {"error": "down again"})
+    assert not r.run_job(BY_NAME["paper_trading"])
+    assert len([m for m in sent(discord) if "Paper trading" in m]) == 2     # a new failure after a success alerts
+
+
+def test_paper_trading_runs_never_overlap(ctx, store, api, discord):
+    r = runner(ctx, store)
+    r._running.add("paper_trading")          # the previous minute's run is still going
+    assert not r.run_job(BY_NAME["paper_trading"])
+    assert api.paths() == []
+
+
 def test_pin_reset_emails_the_code_and_never_sends_it_to_discord(ctx, store, api, discord):
     api.replies[("POST", "/v1/pin-reset/outbox")] = (200, {"mail": {"to": "me@example.com", "from": "me@example.com",
                                                                   "code": "123456", "minutes": 10}})
