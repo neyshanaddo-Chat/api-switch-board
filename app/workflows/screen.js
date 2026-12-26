@@ -209,8 +209,14 @@
     $('wfSave').disabled = !state.dirty || state.saving;
     $('wfDiscard').textContent = state.dirty ? 'Discard changes' : 'Stop editing';
   }
+  function latestVersion() { return Math.max(...(state.detail.versions || []).map((v) => v.version), state.defn.version); }
   function startEdit() {
     if (!state.defn) return;
+    // Only the newest version can be edited, so a save can't quietly undo a later change.
+    if (state.defn.version !== latestVersion()) {
+      saveMsg('This is version ' + state.defn.version + '. Pick version ' + latestVersion() + ' (the newest) to edit it.', 'warn');
+      return;
+    }
     state.edit = true; state.dirty = false; state.saving = false;
     state.draft = SB.editor.clone(state.defn);
     state.runId = null; state.runStatus = null; state.selected = null;
