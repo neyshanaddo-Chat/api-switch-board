@@ -158,14 +158,23 @@
 
     // ---- Pointer: tap a node to inspect it, drag to pan, pinch or wheel to zoom ----
     const pts = new Map();
-    let moved = 0, pinch = null, downNode = null;
+    let moved = 0, pinch = null, downNode = null, drag = null;
+    const toWorld = (cx, cy) => { const r = svg.getBoundingClientRect(); return [(cx - r.left - view.x) / view.k, (cy - r.top - view.y) / view.k]; };
     svg.addEventListener('pointerdown', (e) => {
       svg.setPointerCapture?.(e.pointerId);
       pts.set(e.pointerId, [e.clientX, e.clientY]);
       moved = 0;
       const ng = e.target.closest && e.target.closest('.wf-node');
       downNode = pts.size === 1 && ng ? ng.dataset.id : null;
+      drag = null;
+      // Edit Mode: dragging a node moves it (the picture only) instead of panning.
+      if (downNode && opts.canDrag && opts.canDrag(downNode)) {
+        const n = current && current.nodes.find((m) => m.id === downNode);
+        const [wx, wy] = toWorld(e.clientX, e.clientY);
+        if (n) drag = { id: downNode, dx: n.x - wx, dy: n.y - wy };
+      }
       if (pts.size === 2) {
+        drag = null;
         const [a, b] = [...pts.values()];
         pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), k: view.k };
       }
@@ -185,12 +194,23 @@
       }
       const dx = now[0] - last[0], dy = now[1] - last[1];
       moved += Math.abs(dx) + Math.abs(dy);
+      if (drag) {
+        if (moved < 8) return;
+        const [wx, wy] = toWorld(now[0], now[1]);
+        opts.onDrag(drag.id, wx + drag.dx, wy + drag.dy, false);
+        return;
+      }
       view.x += dx; view.y += dy;
       apply();
     });
     const up = (e) => {
       pts.delete(e.pointerId);
       if (pts.size < 2) pinch = null;
+      if (drag && moved >= 8) {
+        const [wx, wy] = toWorld(e.clientX, e.clientY);
+        opts.onDrag(drag.id, wx + drag.dx, wy + drag.dy, true);
+      }
+      if (pts.size === 0) drag = null;
       if (pts.size === 0 && moved < 8) {
         if (downNode) { selected(downNode); opts.onSelect && opts.onSelect(downNode); }
         else if (opts.onSelect) { selected(null); opts.onSelect(null); }
@@ -198,7 +218,7 @@
       downNode = null;
     };
     svg.addEventListener('pointerup', up);
-    svg.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; downNode = null; });
+    svg.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = null; downNode = null; drag = null; });
     svg.addEventListener('wheel', (e) => {
       e.preventDefault();
       const r = svg.getBoundingClientRect();

@@ -4,13 +4,21 @@ workflow, never both. Moving a job is one store row, changed only by the owner's
 from __future__ import annotations
 
 import json
+import logging
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .engine import Engine
 from .model import validate
-from .store import WorkflowStore
+from .store import VersionConflict, WorkflowStore
+
+log = logging.getLogger(__name__)
+MAX_DEFINITION_BYTES = 64 * 1024
+# Credentials live only in the server's environment. A definition naming one is refused, so a key can't be
+# typed into a workflow and end up stored, shown on the canvas or copied into execution logs.
+SECRET_KEY_RE = re.compile(r"(token|secret|passw|api[_-]?key|webhook[_-]?url|authori[sz]ation|cookie)", re.I)
 
 BUILTIN = Path(__file__).parent / "builtin"
 
@@ -19,8 +27,32 @@ class RunnerRefused(Exception):
     pass
 
 
+class SaveRefused(Exception):
+    """A new version was not saved. problems lists what to fix, in plain words."""
+
+    def __init__(self, message: str, problems: list[str] | None = None, conflict: bool = False) -> None:
+        super().__init__(message)
+        self.problems = problems or []
+        self.conflict = conflict
+
+
+def _secret_keys(value: Any, path: str = "") -> list[str]:
+    found = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            here = f"{path}.{k}" if path else str(k)
+            if SECRET_KEY_RE.search(str(k)):
+                found.append(here)
+            found += _secret_keys(v, here)
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            found += _secret_keys(v, f"{path}[{i}]")
+    return found
+
+
 class Workflows:
     def __init__(self, ctx, store: WorkflowStore, engine: Engine | None = None, builtin_dir: Path = BUILTIN) -> None:
+        self.ctx = ctx
         self.store = store
         self.engine = engine or Engine(ctx, store)
         self._by_job: dict[str, str] = {}
@@ -59,6 +91,60 @@ class Workflows:
             if problems:
                 raise RunnerRefused(f"{wid} can't run yet: " + " ".join(problems))
         return self.store.set_runner(job, mode, wid if mode == "workflow" else None, source)
+
+    def save_version(self, workflow_id: str, defn: Any, base_version: Any, source: str = "app") -> dict[str, Any]:
+        """Save an edited definition as the next version of an existing workflow (Edit Mode).
+
+        The server sets the version number; base_version must be the latest, so two edits can't overwrite
+        each other. Saving never moves a job between classic and workflow, and can't change which project
+        or job the workflow belongs to. A workflow that already runs a job must stay fully runnable.
+        """
+        if not isinstance(defn, dict):
+            raise SaveRefused("Send the definition as a JSON object.")
+        current = self.store.get(workflow_id)
+        if current is None:
+            raise SaveRefused("No such workflow. New workflows can't be created from the app yet.")
+        if not isinstance(base_version, int) or isinstance(base_version, bool):
+            raise SaveRefused("base_version must be the version you edited.")
+        if base_version != current["version"]:
+            raise SaveRefused(f"Version {current['version']} was saved after the one you edited (version {base_version}). "
+                              "Reload it, then make your change again.", conflict=True)
+        if defn.get("id") != workflow_id:
+            raise SaveRefused("The definition's id doesn't match this workflow.")
+        for key in ("project_id", "replaces_job"):
+            if defn.get(key) != current.get(key):
+                raise SaveRefused(f"{key} can't be changed from the app.")
+        secrets = _secret_keys(defn)
+        if secrets:
+            raise SaveRefused("Credentials stay on the server and can't go in a workflow.",
+                              [f"Remove {p}." for p in secrets])
+        if len(json.dumps(defn)) > MAX_DEFINITION_BYTES:
+            raise SaveRefused("This workflow is too big to save.")
+        new = dict(defn, version=current["version"] + 1)
+        runs = [j for j, r in self.store.runners().items() if r["mode"] == "workflow" and r["workflow_id"] == workflow_id]
+        problems = validate(new, for_activation=bool(runs))
+        if problems:
+            raise SaveRefused("Not saved: " + ("it runs " + ", ".join(runs) + " now, so every node must be built and set up. "
+                                               if runs else "") + "fix these first.", problems)
+        try:
+            self.store.save_version(new, source)
+        except VersionConflict as exc:
+            raise SaveRefused(str(exc), conflict=True) from exc
+        log.info("%s saved as version %s from the %s", workflow_id, new["version"], source)
+        self._announce_save(new, source, runs)
+        return {"id": workflow_id, "version": new["version"], "runs_jobs": runs}
+
+    def _announce_save(self, defn: dict, source: str, runs: list[str]) -> None:
+        discord = getattr(self.ctx, "discord", None)
+        if discord is None or not getattr(discord, "configured", False):
+            return
+        text = f"**Switch Board: workflow {defn['name']} saved as version {defn['version']}** from the {source}."
+        if runs:
+            text += " It runs " + ", ".join(runs) + ", so its next run uses this version."
+        try:
+            discord.send(text)
+        except Exception as exc:  # noqa: BLE001 - a note to Discord must never undo a save
+            log.warning("Couldn't tell Discord about the save: %s", exc)
 
     def run_job(self, job: str, slot: datetime | None, reason: str | None = None) -> dict[str, Any]:
         wid = self.workflow_for(job)

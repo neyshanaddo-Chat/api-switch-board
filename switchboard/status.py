@@ -17,6 +17,7 @@ import hmac
 import json
 import mimetypes
 import os
+import re
 import threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,11 +25,14 @@ from typing import Any
 
 from .jobs import BY_NAME, JOBS, PROJECTS
 from .workflows.model import node_catalog, validate
+from .workflows.runner import MAX_DEFINITION_BYTES, SaveRefused
 from .workflows.store import STATUSES
 from .scheduler import Runner, SwitchRefused, next_run
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 APP_PREFIX = "/switchboard"
+# The one other write: save an edited workflow as its next version (Edit Mode). Same app key as switches.
+SAVE_RE = re.compile(r"^" + APP_PREFIX + r"/api/workflows/([a-z0-9][a-z0-9_\-]{0,63})/versions$")
 MIN_APP_KEY = 32
 TYPES = {".webmanifest": "application/manifest+json", ".js": "text/javascript", ".json": "application/json",
          ".html": "text/html; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml",
@@ -228,10 +232,29 @@ def make_server(runner: Runner, host: str, port: int, app_dir: Path = APP_DIR) -
                 return self._file(raw[len(APP_PREFIX) + 1:])
             return self._send(404, {"error": "Not found"})
 
+        def _save_workflow(self, workflow_id: str) -> None:
+            if runner.workflows is None:
+                return self._send(503, {"error": "Workflows aren't running on this server."})
+            size = int(self.headers.get("Content-Length") or 0)
+            if size <= 0 or size > MAX_DEFINITION_BYTES + 1024:
+                return self._send(413, {"error": "Too big."})
+            try:
+                body = json.loads(self.rfile.read(size))
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self._send(400, {"error": 'Send {"base_version": <n>, "definition": {...}}.'})
+            try:
+                return self._send(200, runner.workflows.save_version(workflow_id, body.get("definition"),
+                                                                     body.get("base_version"), "app"))
+            except SaveRefused as exc:
+                return self._send(409 if exc.conflict else 400, {"error": str(exc), "problems": exc.problems})
+
         def do_POST(self) -> None:
             path = self.path.split("?", 1)[0].rstrip("/")
-            if path != APP_PREFIX + "/api/switches":
-                return self._send(405, {"error": "Only switches can be changed here."})
+            save = SAVE_RE.match(path)
+            if path != APP_PREFIX + "/api/switches" and not save:
+                return self._send(405, {"error": "Only switches and workflow versions can be changed here."})
             key = app_key()
             if not key:
                 return self._send(403, {"error": "Switching from the app isn't set up on the server (SWITCHBOARD_APP_KEY)."})
@@ -239,6 +262,8 @@ def make_server(runner: Runner, host: str, port: int, app_dir: Path = APP_DIR) -
                 return self._send(403, {"error": "Not allowed."})
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 return self._send(415, {"error": "Send JSON."})
+            if save:
+                return self._save_workflow(save.group(1))
             size = int(self.headers.get("Content-Length") or 0)
             if size <= 0 or size > 1024:
                 return self._send(413, {"error": "Too big."})

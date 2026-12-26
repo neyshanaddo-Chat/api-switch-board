@@ -22,7 +22,7 @@ Runs the AI-TOS jobs in place of n8n, and (from step 2) gives you one private ap
 - [`jobs.json`](jobs.json) sets which jobs are on at first deploy; a switch made in the app wins for that job.
 - Keys and webhook addresses live only in `deploy/switchboard.env` on the VPS. Never in this repo, never in a chat.
 - **Price guard drill**: sends AI-TOS one deliberately wrong price (latest real price × `drill.multiplier`) for one strategy, several, or `"all"`, paper (P) only. AI-TOS should refuse it and pause those strategies' paper runs; the fake price is never saved and the real jobs keep running. Every refused price (drill or real) triggers the Governance auditor, and AI-TOS labels it DRILL, FALSE PRICE, REAL MOVE or CHECKING. Needs AI-TOS PR 57 (CP23).
-- Port 8200, inside the private network only: the app's files, `GET /switchboard/api/status`, and `POST /switchboard/api/switches` (needs the app key, which only Caddy adds). Caddy maps the app's address (`/`, `/api/...`) onto these.
+- Port 8200, inside the private network only: the app's files, `GET /switchboard/api/status`, `POST /switchboard/api/switches` and `POST /switchboard/api/workflows/{id}/versions` (both need the app key, which only Caddy adds). Caddy maps the app's address (`/`, `/api/...`) onto these.
 
 Deploy and cut-over steps: [docs/RUNBOOK.md](docs/RUNBOOK.md).
 

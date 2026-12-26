@@ -114,5 +114,16 @@
     return { nodes, edges, bounds, rotation };
   }
 
-  SB.graph = { layout, colorOf, snap, normRotation, ROTATIONS, GRID, R, LABEL_H, LABEL_GAP, COLORS };
+  // The grid cell [column, row] for a point on the canvas: the inverse of layout()'s placement,
+  // snapped to the 24-unit grid, so a dragged node lands on the grid whatever the rotation.
+  function cellAt(x, y, rotation) {
+    rotation = normRotation(rotation);
+    const vertical = rotation === 0 || rotation === 180;
+    const flowStep = vertical ? 144 : 216, crossStep = vertical ? 192 : 144;
+    const [u, v] = { 0: [x, y], 90: [-y, x], 180: [-x, -y], 270: [y, -x] }[rotation];
+    const r3 = (n) => Math.round(n * 1000) / 1000;
+    return [r3(snap(u) / crossStep), r3(snap(v) / flowStep)];
+  }
+
+  SB.graph = { layout, cellAt, colorOf, snap, normRotation, ROTATIONS, GRID, R, LABEL_H, LABEL_GAP, COLORS };
 })();
