@@ -172,6 +172,14 @@ def workflow_read(runner: Runner, route: str, query: str) -> tuple[int, Any] | N
     return 404, {"error": "Not found"}
 
 
+def content_length(headers) -> int:
+    """The request's Content-Length, or -1 when it is missing or not a number."""
+    try:
+        return int(headers.get("Content-Length") or -1)
+    except ValueError:
+        return -1
+
+
 def app_key() -> str | None:
     key = (os.environ.get("SWITCHBOARD_APP_KEY") or "").strip()
     return key if len(key) >= MIN_APP_KEY else None
@@ -235,7 +243,7 @@ def make_server(runner: Runner, host: str, port: int, app_dir: Path = APP_DIR) -
         def _save_workflow(self, workflow_id: str) -> None:
             if runner.workflows is None:
                 return self._send(503, {"error": "Workflows aren't running on this server."})
-            size = int(self.headers.get("Content-Length") or 0)
+            size = content_length(self.headers)
             if size <= 0 or size > MAX_DEFINITION_BYTES + 1024:
                 return self._send(413, {"error": "Too big."})
             try:
@@ -264,7 +272,7 @@ def make_server(runner: Runner, host: str, port: int, app_dir: Path = APP_DIR) -
                 return self._send(415, {"error": "Send JSON."})
             if save:
                 return self._save_workflow(save.group(1))
-            size = int(self.headers.get("Content-Length") or 0)
+            size = content_length(self.headers)
             if size <= 0 or size > 1024:
                 return self._send(413, {"error": "Too big."})
             try:

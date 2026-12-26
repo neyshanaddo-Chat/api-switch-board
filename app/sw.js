@@ -1,6 +1,6 @@
 // Switch Board service worker (its own address, scope ./). Keeps a copy of the app for offline use and
 // always prefers the newest version. Live data (api/...) is never cached.
-const CACHE = 'switchboard-v7';
+const CACHE = 'switchboard-v8';
 const FILES = ['./', 'index.html', 'app.js', 'theme.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'workflows/canvas.css', 'workflows/graph.js', 'workflows/canvas.js', 'workflows/inspector.js', 'workflows/editor.js', 'workflows/screen.js'];

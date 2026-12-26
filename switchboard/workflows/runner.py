@@ -19,6 +19,12 @@ MAX_DEFINITION_BYTES = 64 * 1024
 # Credentials live only in the server's environment. A definition naming one is refused, so a key can't be
 # typed into a workflow and end up stored, shown on the canvas or copied into execution logs.
 SECRET_KEY_RE = re.compile(r"(token|secret|passw|api[_-]?key|webhook[_-]?url|authori[sz]ation|cookie)", re.I)
+# Counts of tokens (an AI agent's limits) aren't credentials.
+NOT_SECRET_KEYS = {"max_tokens", "max_output_tokens", "max_input_tokens", "tokens", "token_budget"}
+# Values that look like a credential whatever the key is called.
+SECRET_VALUE_RE = re.compile(r"(sk-[A-Za-z0-9_\-]{16,}|sk-ant-[A-Za-z0-9_\-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+                             r"|xox[abprs]-[A-Za-z0-9\-]{10,}|discord(?:app)?\.com/api/webhooks/|Bearer\s+[A-Za-z0-9._\-]{16,}"
+                             r"|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
 
 BUILTIN = Path(__file__).parent / "builtin"
 
@@ -41,12 +47,14 @@ def _secret_keys(value: Any, path: str = "") -> list[str]:
     if isinstance(value, dict):
         for k, v in value.items():
             here = f"{path}.{k}" if path else str(k)
-            if SECRET_KEY_RE.search(str(k)):
+            if SECRET_KEY_RE.search(str(k)) and str(k).lower() not in NOT_SECRET_KEYS:
                 found.append(here)
             found += _secret_keys(v, here)
     elif isinstance(value, list):
         for i, v in enumerate(value):
             found += _secret_keys(v, f"{path}[{i}]")
+    elif isinstance(value, str) and SECRET_VALUE_RE.search(value):
+        found.append(path or "a value")
     return found
 
 
@@ -68,8 +76,14 @@ class Workflows:
                 raise ValueError(f"{f.name}: " + " ".join(problems))
             if defn.get("replaces_job"):
                 self._by_job[defn["replaces_job"]] = defn["id"]
-            if self.store.save_version(defn, "builtin"):
-                added.append(f"{defn['id']} v{defn['version']}")
+            try:
+                if self.store.save_version(defn, "builtin"):
+                    added.append(f"{defn['id']} v{defn['version']}")
+            except VersionConflict:
+                # The owner already saved an edited version with this number from the app. Theirs stays; a
+                # new built-in must never overwrite it or stop the server from starting.
+                log.warning("Built-in %s v%s not stored: version %s was already saved from the app.",
+                            defn["id"], defn["version"], defn["version"])
         return added
 
     def workflow_for(self, job: str) -> str | None:
