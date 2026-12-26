@@ -106,6 +106,7 @@
   }
   function closeDetail() {
     state.id = null; state.version = null; state.detail = null; state.defn = null; state.selected = null;
+    state.edit = false; state.dirty = false; state.draft = null;
     exitFull();
     $('wfDetail').hidden = true; $('wfList').hidden = false;
     loadList();
@@ -133,42 +134,158 @@
   }
 
   function draw() {
-    const d = state.detail, defn = state.defn;
+    const d = state.detail, defn = state.edit ? state.draft : state.defn;
     $('wfName').textContent = defn.name || defn.id;
     $('wfAbout').textContent = defn.description || '';
     const tags = $('wfTags');
-    tags.replaceChildren(el('span', 'tag', 'Version ' + defn.version), el('span', 'tag p', 'View only'));
+    tags.replaceChildren(el('span', 'tag', 'Version ' + state.defn.version),
+      state.edit ? el('span', 'tag warn', state.dirty ? 'Editing: not saved yet' : 'Editing') : el('span', 'tag p', 'View'));
     if (d.runs_job) tags.appendChild(el('span', 'tag ok', 'Runs the ' + d.runs_job.replace(/_/g, ' ') + ' job now'));
     else if (defn.replaces_job) tags.appendChild(el('span', 'tag', 'Not in use: the classic ' + defn.replaces_job.replace(/_/g, ' ') + ' job runs'));
-    banner('wfProblems', (d.problems || []).length ? "Can't run as it is: " + d.problems.join(' ') : '', 'warn');
+    if (!state.edit) banner('wfProblems', (d.problems || []).length ? "Can't run as it is: " + d.problems.join(' ') : '', 'warn');
 
     // Versions picker, only when there is more than one.
     const vs = d.versions || [];
     const sel = $('wfVersion');
-    sel.hidden = vs.length < 2;
+    sel.hidden = vs.length < 2 || state.edit;
     if (vs.length > 1) {
       sel.replaceChildren(...vs.map((v) => { const o = el('option', null, 'Version ' + v.version); o.value = v.version; return o; }));
       sel.value = String(defn.version);
     }
 
     // Which run colours the canvas: the newest, unless one was picked below.
-    const run = state.runId ? (state.runs || []).find((r) => r.id === state.runId) : d.last_execution;
-    const nodeStatus = state.runId ? state.runStatus || {} : d.node_status || {};
-    const rotation = savedRotation() ?? SB.graph.normRotation(defn.layout && defn.layout.orientation);
+    const run = state.edit ? null : state.runId ? (state.runs || []).find((r) => r.id === state.runId) : d.last_execution;
+    state.run = run || null;
+    drawCanvas();
+    $('wfRunNote').textContent = state.edit
+      ? 'Edit Mode: drag a node to move it, tap it to change it. Nothing is kept until you save.'
+      : run ? 'Showing the run from ' + fmt(run.started_at) + (run.dry ? ' (dry run)' : '') + '. Greyed nodes were not reached.'
+        : 'No runs yet. Colours show what each node is.';
+    drawEditBar();
+    drawRuns();
+    if (state.selected && !state.edit) select(state.selected, true);
+  }
+
+  function rotationOf(defn) { return savedRotation() ?? SB.graph.normRotation(defn.layout && defn.layout.orientation); }
+  function drawCanvas() {
+    const defn = state.edit ? state.draft : state.defn;
+    const nodeStatus = state.edit ? {} : state.runId ? state.runStatus || {} : state.detail.node_status || {};
+    const rotation = rotationOf(defn);
     const lay = SB.graph.layout(defn, rotation, state.types);
     state.lay = lay;
-    state.run = run || null;
-    if (!state.canvas) state.canvas = SB.canvas.create($('wfHost'), { onSelect: select });
-    const rotated = state.lastRotation !== rotation || state.lastId !== defn.id + ':' + defn.version;
-    state.canvas.render(lay, nodeStatus, !!run);
-    if (rotated) { state.lastRotation = rotation; state.lastId = defn.id + ':' + defn.version; requestAnimationFrame(state.canvas.fit); }
+    if (!state.canvas) {
+      state.canvas = SB.canvas.create($('wfHost'), {
+        onSelect: select,
+        canDrag: () => state.edit,
+        onDrag: (id, x, y, done) => {
+          SB.editor.move(state.draft, id, SB.graph.cellAt(x, y, rotationOf(state.draft)));
+          changed(!done);
+        },
+      });
+    }
+    const key = defn.id + ':' + state.defn.version;
+    const rotated = state.lastRotation !== rotation || state.lastId !== key;
+    state.canvas.render(lay, nodeStatus, !!state.run);
+    if (rotated) { state.lastRotation = rotation; state.lastId = key; requestAnimationFrame(state.canvas.fit); }
     state.canvas.selected(state.selected);
-    $('wfRunNote').textContent = run
-      ? 'Showing the run from ' + fmt(run.started_at) + (run.dry ? ' (dry run)' : '') + '. Greyed nodes were not reached.'
-      : 'No runs yet. Colours show what each node is.';
-    drawRuns();
-    if (state.selected) select(state.selected, true);
   }
+
+  // ---------- Edit Mode ----------
+  function changed(canvasOnly) {
+    state.dirty = true;
+    drawCanvas();
+    if (!canvasOnly) draw();
+    else drawEditBar();
+  }
+  function drawEditBar() {
+    const editing = state.edit;
+    $('wfEditBar').hidden = !editing;
+    $('wfEdit').hidden = editing;
+    $('wfEdit').disabled = !state.defn;
+    $('wfModeLabel').textContent = editing ? 'EDIT' : 'VIEW';
+    $('wfStage').classList.toggle('editing', editing);
+    if (!editing) return;
+    $('wfSave').textContent = 'Save as version ' + (state.defn.version + 1);
+    $('wfSave').disabled = !state.dirty || state.saving;
+    $('wfDiscard').textContent = state.dirty ? 'Discard changes' : 'Stop editing';
+  }
+  function startEdit() {
+    if (!state.defn) return;
+    state.edit = true; state.dirty = false; state.saving = false;
+    state.draft = SB.editor.clone(state.defn);
+    state.runId = null; state.runStatus = null; state.selected = null;
+    $('wfInsp').hidden = true;
+    saveMsg('');
+    draw();
+  }
+  function stopEdit() {
+    state.edit = false; state.dirty = false; state.draft = null; state.selected = null;
+    $('wfInsp').hidden = true;
+    saveMsg('');
+    draw();
+  }
+  function saveMsg(text, kind, problems) {
+    const b = $('wfSaveMsg');
+    b.hidden = !text;
+    b.className = 'banner wf-savemsg ' + (kind || '');
+    b.replaceChildren();
+    if (!text) return;
+    b.appendChild(el('div', null, text));
+    if (problems && problems.length) {
+      const ul = el('ul', 'wf-problems');
+      problems.forEach((p) => ul.appendChild(el('li', null, p)));
+      b.appendChild(ul);
+    }
+  }
+  async function save() {
+    if (!state.edit || !state.dirty || state.saving) return;
+    state.saving = true; drawEditBar();
+    saveMsg('Saving…');
+    try {
+      const res = await fetch('api/workflows/' + enc(state.id) + '/versions', {
+        method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ base_version: state.defn.version, definition: state.draft }),
+      });
+      let data = {};
+      try { data = await res.json(); } catch (_) {}
+      if (res.ok) {
+        state.edit = false; state.dirty = false; state.draft = null; state.selected = null;
+        $('wfInsp').hidden = true;
+        state.version = null;
+        await loadDetail();
+        saveMsg('Saved as version ' + data.version + '.' + (data.runs_jobs && data.runs_jobs.length
+          ? ' It runs ' + data.runs_jobs.join(', ').replace(/_/g, ' ') + ', so the next run uses it.'
+          : ' Nothing was switched on.'), 'ok');
+        return;
+      }
+      if (res.status === 403 || res.status === 405) saveMsg("Saving isn't switched on on the server yet. Your changes are still here.", 'warn');
+      else saveMsg(data.error || 'Not saved (HTTP ' + res.status + ').', res.status === 409 ? 'warn' : 'bad', data.problems);
+    } catch (_) {
+      saveMsg("Can't reach your server. Is Tailscale on? Your changes are still here.", 'bad');
+    } finally {
+      state.saving = false; drawEditBar();
+    }
+  }
+  function openPalette() {
+    const box = $('wfInsp');
+    SB.editor.palette(box, {
+      types: state.types,
+      close: () => { box.hidden = true; },
+      add: (type, label) => {
+        const id = SB.editor.addNode(state.draft, type, label, state.selected);
+        state.selected = id;
+        changed();
+        select(id);
+      },
+    });
+    box.hidden = false; box.scrollTop = 0;
+  }
+  $('wfSaveMsg').addEventListener('click', () => { $('wfSaveMsg').hidden = true; });
+  $('wfEdit').addEventListener('click', startEdit);
+  $('wfDiscard').addEventListener('click', stopEdit);
+  $('wfSave').addEventListener('click', save);
+  $('wfAdd').addEventListener('click', openPalette);
 
   function drawRuns() {
     const items = (state.runs || []).map((r) => {
@@ -213,6 +330,17 @@
   function select(id, keep) {
     state.selected = id;
     const box = $('wfInsp');
+    if (state.edit) {
+      if (!id || !state.draft.nodes.some((n) => n.id === id)) { box.hidden = true; return; }
+      SB.editor.panel(box, {
+        draft: state.draft, nodeId: id, types: state.types,
+        changed: () => changed(),
+        close: () => { state.selected = null; state.canvas.selected(null); box.hidden = true; },
+      });
+      box.hidden = false;
+      if (!keep) box.scrollTop = 0;
+      return;
+    }
     const node = id && state.lay && state.lay.nodes.find((n) => n.id === id);
     if (!node) { box.hidden = true; return; }
     const ns = state.runId ? state.runStatus || {} : state.detail.node_status || {};
@@ -239,14 +367,18 @@
     if (state.canvas) requestAnimationFrame(state.canvas.fit);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('wfStage').classList.contains('full')) exitFull(); });
-  $('wfBack').addEventListener('click', closeDetail);
+  $('wfBack').addEventListener('click', () => {
+    if (state.edit && state.dirty) { saveMsg('You have changes that aren’t saved. Save them, or tap Discard changes first.', 'warn'); return; }
+    if (state.edit) stopEdit();
+    closeDetail();
+  });
   $('wfVersion').addEventListener('change', (e) => { state.runId = null; state.runStatus = null; loadDetail(e.target.value); });
 
   // ---------- Screen life cycle ----------
   function visible() { return $('screen-workflows').classList.contains('active') && !(SB.app && SB.app.locked()); }
   function tick() {
     if (!visible() || document.hidden) return;
-    if (state.id) { if (!state.runId) loadDetail(); }
+    if (state.id) { if (!state.runId && !state.edit) loadDetail(); }
     else loadList();
   }
   document.addEventListener('sb:screen', (e) => {
@@ -254,7 +386,7 @@
     if (e.detail.name !== 'workflows') { exitFull(); return; }
     const project = SB.app && SB.app.project();
     if (project !== state.project) { state.list = null; if (state.id) closeDetail(); }
-    if (!state.id) loadList(); else loadDetail();
+    if (!state.id) loadList(); else if (!state.edit) loadDetail();
     state.timer = setInterval(tick, 15000);
   });
   document.addEventListener('sb:lock', () => { exitFull(); clearInterval(state.timer); });

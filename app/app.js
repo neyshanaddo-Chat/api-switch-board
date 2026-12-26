@@ -1,7 +1,7 @@
 // Switch Board app. Its own address: https://<tailnet host>:8444/ (served by AI-TOS's Caddy over Tailscale),
 // so it installs and opens as a separate app. Its PIN is kept on this device, like the AI-TOS app's.
 (() => {
-  const APP_VERSION = '6';
+  const APP_VERSION = '7';
   const LOCK_AFTER_MS = 5 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
   const ls = {
