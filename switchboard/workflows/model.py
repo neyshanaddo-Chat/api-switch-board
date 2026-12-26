@@ -159,6 +159,14 @@ def validate(defn: Any, for_activation: bool = False) -> list[str]:
             errors.append("layout must be an object.")
         elif layout.get("orientation", 0) not in ORIENTATIONS:
             errors.append("layout.orientation must be 0, 90, 180 or 270.")
+        else:
+            positions = layout.get("positions", {})
+            ok = isinstance(positions, dict) and all(
+                isinstance(p, list) and len(p) == 2
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and -1000 <= v <= 1000 for v in p)
+                for p in positions.values())
+            if not ok:
+                errors.append("layout.positions must map node ids to [column, row] numbers.")
 
     settings = defn.get("settings", {})
     if not isinstance(settings, dict):
