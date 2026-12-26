@@ -70,4 +70,15 @@ Inside a project, the **Workflows** tab lists the project's workflows and opens 
 - Positions are grid cells; the canvas snaps them to a 24-unit grid. Rotation is a per-device setting (Settings, Workflow direction, 0/90/180/270) and only turns the picture.
 - Colours: triggers cyan, API and system blue, AI purple, Python services green, approval orange, errors red, proposals pink. `#39FF14` is kept for real money (L) and never used. A connection takes its source node's colour; nodes not built yet have a dashed outline.
 - Colours on a run come from `node_status` (latest run) or from `/api/executions/{id}` when a run is picked. Nodes a run never reached are greyed.
-- View only: the app has no save, run or switch route for workflows. Edit Mode needs a validated save route on the server first.
+- View only so far. The server's save route (below) is ready for Edit Mode; the app doesn't call it yet.
+
+## Saving an edited workflow (Edit Mode's only write)
+
+`POST /api/workflows/{id}/versions` with `{"base_version": n, "definition": {...}}`. It needs the same app key as switches (`X-Switch-Key`, which only Caddy adds), so AI-TOS's Caddy has to pass this route on before the app can use it.
+
+- The server sets the new version to latest + 1. `base_version` must be the latest, or the answer is 409 ("reload and make your change again"), so two edits can't overwrite each other. Saved versions never change.
+- `id`, `project_id` and `replaces_job` can't change. New workflows can't be created from the app yet.
+- The definition is validated (allow-listed AI-TOS actions only, known node types, connections between real nodes). Problems come back as a 400 with a `problems` list.
+- Any key that looks like a credential (token, secret, password, API key, webhook URL, authorization, cookie) is refused: credentials stay in the server's environment.
+- Saving never moves a job between classic and workflow. If a job already runs this workflow, the new version must be fully runnable (every node built and set up), because its next run uses it.
+- Every save is logged with `saved_by: app` and announced on Discord. Up to 64 KB.
