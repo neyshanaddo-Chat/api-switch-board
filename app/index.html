@@ -256,14 +256,17 @@
       <section class="screen" id="screen-workflows">
         <div id="wfList" class="screen active">
           <h2 class="page-title">Workflows</h2>
-          <p class="page-sub">See each workflow as a diagram and what it did on its last runs. View only: changing a workflow comes later.</p>
+          <p class="page-sub">See each workflow as a diagram and what it did on its last runs. Tap Edit to change one: a change is saved as a new version and never switches anything on.</p>
           <div class="banner" id="wfBanner" hidden></div>
           <div id="wfCards" class="screen active" style="gap:12px"></div>
         </div>
         <div id="wfDetail" class="screen active" hidden>
           <div class="row between">
             <button type="button" class="hbtn" id="wfBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>Workflows</button>
-            <select class="wf-version" id="wfVersion" aria-label="Version" hidden></select>
+            <span class="row">
+              <select class="wf-version" id="wfVersion" aria-label="Version" hidden></select>
+              <button type="button" class="hbtn" id="wfEdit">Edit</button>
+            </span>
           </div>
           <h2 class="page-title" id="wfName"></h2>
           <p class="page-sub" id="wfAbout"></p>
@@ -272,12 +275,18 @@
           <div class="banner" id="wfProblems" hidden></div>
           <div class="wf-stage" id="wfStage">
             <div class="wf-host" id="wfHost"></div>
-            <span class="wf-mode">VIEW</span>
+            <span class="wf-mode" id="wfModeLabel">VIEW</span>
             <div class="wf-tools">
               <button type="button" id="wfZoomOut" aria-label="Zoom out">&minus;</button>
               <button type="button" id="wfZoomIn" aria-label="Zoom in">+</button>
               <button type="button" id="wfFit">Fit</button>
               <button type="button" id="wfFull">Full screen</button>
+            </div>
+            <div class="banner wf-savemsg" id="wfSaveMsg" hidden aria-live="polite"></div>
+            <div class="wf-editbar" id="wfEditBar" hidden>
+              <button type="button" id="wfAdd">+ Add node</button>
+              <button type="button" id="wfDiscard">Stop editing</button>
+              <button type="button" class="primary" id="wfSave" disabled>Save</button>
             </div>
             <div class="wf-insp" id="wfInsp" hidden></div>
           </div>
@@ -346,6 +355,7 @@
   <script src="workflows/graph.js"></script>
   <script src="workflows/canvas.js"></script>
   <script src="workflows/inspector.js"></script>
+  <script src="workflows/editor.js"></script>
   <script src="workflows/screen.js"></script>
 </body>
 </html>

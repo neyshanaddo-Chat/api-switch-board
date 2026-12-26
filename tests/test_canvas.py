@@ -70,3 +70,22 @@ def test_rotation_changes_only_the_picture():
             assert "#39ff14" not in json.dumps(r).lower(), "real-money green is never used"
         # Each rotation is a turn of the same picture: positions differ, order and links don't.
         assert len({json.dumps(r["nodes"]) for r in rots}) == 4
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_a_dragged_node_lands_where_it_was_dropped_in_every_rotation():
+    script = """
+    global.window = {};
+    require(process.argv[1]);
+    const g = window.SB.graph;
+    const bad = [];
+    for (const r of g.ROTATIONS) for (const [x, y] of [[0, 0], [192, 144], [-384, 432], [216, -288], [48, 72]]) {
+      const cell = g.cellAt(x, y, r);
+      const lay = g.layout({ nodes: [{ id: 'a', type: 'flow.end' }], connections: [], layout: { positions: { a: cell } } }, r, {});
+      const n = lay.nodes[0];
+      if (Math.abs(n.x - g.snap(x)) > 1 || Math.abs(n.y - g.snap(y)) > 1) bad.push([r, x, y, n.x, n.y]);
+    }
+    console.log(JSON.stringify(bad));
+    """
+    res = subprocess.run(["node", "-e", script, str(APP / "workflows" / "graph.js")], capture_output=True, text=True, check=True)
+    assert json.loads(res.stdout) == []

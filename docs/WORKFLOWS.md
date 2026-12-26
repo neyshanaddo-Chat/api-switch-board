@@ -70,7 +70,7 @@ Inside a project, the **Workflows** tab lists the project's workflows and opens 
 - Positions are grid cells; the canvas snaps them to a 24-unit grid. Rotation is a per-device setting (Settings, Workflow direction, 0/90/180/270) and only turns the picture.
 - Colours: triggers cyan, API and system blue, AI purple, Python services green, approval orange, errors red, proposals pink. `#39FF14` is kept for real money (L) and never used. A connection takes its source node's colour; nodes not built yet have a dashed outline.
 - Colours on a run come from `node_status` (latest run) or from `/api/executions/{id}` when a run is picked. Nodes a run never reached are greyed.
-- View only so far. The server's save route (below) is ready for Edit Mode; the app doesn't call it yet.
+- **Edit Mode** (app version 7, `editor.js`): tap Edit, then drag nodes (they snap to the grid), tap a node to rename it, change its settings (JSON), connect or disconnect it, or delete it, and add nodes from the palette (unbuilt types save as drafts). Changes stay on the device until **Save as version N**, which calls the save route below. Saving never switches a job on. Editing works best in full screen, where Add node, Discard and Save sit on the canvas.
 
 ## Saving an edited workflow (Edit Mode's only write)
 

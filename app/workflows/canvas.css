@@ -48,3 +48,24 @@ body.wf-fullscreen .tabs { display: none !important; }
 .wf-run-main { display: inline-flex; gap: 8px; align-items: center; min-width: 0; flex-wrap: wrap; }
 .wf-run-err { flex-basis: 100%; color: var(--red-ink); }
 .wf-version { min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--color-text); font: inherit; padding: 0 8px; }
+
+/* Edit Mode */
+.wf-stage.editing { border-color: #F59E0B; }
+.wf-stage.editing .wf-mode { color: #FBBF24; border-color: #F59E0B; }
+.wf-stage.editing .wf-node { cursor: move; }
+.wf-editbar { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 2; display: flex; gap: 6px; }
+.wf-editbar button { flex: 1; min-height: 42px; border-radius: 10px; border: 1px solid #2A3242; background: rgba(16,21,31,.92); color: #E5E7EB;
+  font-size: 14px; font-weight: 700; cursor: pointer; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.wf-editbar button.primary { background: #2563EB; border-color: #2563EB; color: #fff; }
+.wf-editbar button:disabled { opacity: .45; cursor: default; }
+.wf-savemsg { position: absolute; left: 10px; right: 10px; top: 56px; z-index: 2; font-size: 13.5px; }
+.wf-field { display: flex; flex-direction: column; gap: 4px; }
+.wf-input { min-height: 40px; border-radius: 10px; border: 1px solid #2A3242; background: #05070B; color: #E5E7EB; font: inherit; font-size: 15px; padding: 8px 10px; }
+.wf-code { font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+.wf-err { color: #F87171; }
+.wf-insp .wf-danger { background: #2A1212; color: #F87171; }
+.wf-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.wf-pal { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px; border-radius: 12px; border: 1px solid #2A3242; background: #161C28; color: #E5E7EB; font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.wf-pal:active { background: #1E2633; }
+.banner.ok { border-color: var(--green-ink); background: var(--green-tint); color: var(--green-ink); }
+.wf-problems { margin: 6px 0 0; padding-left: 18px; }
